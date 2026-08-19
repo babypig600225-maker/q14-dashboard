@@ -47,18 +47,27 @@ def _gh_headers():
 
 
 def _gh_get_data_once():
-    """回傳 (data_dict, sha)。若檔案不存在,回傳 (None, None)。"""
-    resp = requests.get(API_BASE, headers=_gh_headers(), params={"ref": GITHUB_BRANCH}, timeout=20)
-    if resp.status_code == 404:
+    """回傳 (data_dict, sha)。若檔案不存在,回傳 (None, None)。
+
+    GitHub 的 Contents API 對於超過 1MB 的檔案,預設的 JSON 回應不會包含
+    base64 content(content 欄位會是空字串),所以要分兩步:先用一般請求拿
+    sha(不管檔案多大都會有 sha),再用 raw media type 直接拿檔案的原始內容
+    (這種方式最大支援到 100MB,足夠應付這份資料未來持續累積的成長)。
+    """
+    meta_resp = requests.get(API_BASE, headers=_gh_headers(), params={"ref": GITHUB_BRANCH}, timeout=20)
+    if meta_resp.status_code == 404:
         return None, None
-    resp.raise_for_status()
-    if not resp.text.strip():
-        # GitHub 偶爾會在短時間內連續呼叫 API 時回傳空的 200 回應(暫時性問題,
-        # 不是資料真的不見了),讓呼叫端重試即可。
+    meta_resp.raise_for_status()
+    sha = meta_resp.json()["sha"]
+
+    raw_headers = dict(_gh_headers())
+    raw_headers["Accept"] = "application/vnd.github.raw+json"
+    raw_resp = requests.get(API_BASE, headers=raw_headers, params={"ref": GITHUB_BRANCH}, timeout=30)
+    raw_resp.raise_for_status()
+    if not raw_resp.text.strip():
+        # 極少數情況下 GitHub 短時間內連續呼叫仍可能回傳空內容,交給外層重試。
         raise ValueError("GitHub API 回傳了空內容(通常是短時間內請求太頻繁造成的暫時性問題)")
-    payload = resp.json()
-    content = base64.b64decode(payload["content"]).decode("utf-8")
-    return json.loads(content), payload["sha"]
+    return json.loads(raw_resp.text), sha
 
 
 def gh_get_data(retries=3, backoff=1.5):
