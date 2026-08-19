@@ -1,0 +1,196 @@
+"""Q14 產品品質儀表板 — Streamlit app.
+
+一支程式同時提供:
+  - 檢視者畫面(免登入):讀取 GitHub repo 裡的 data.json,渲染既有的儀表板(與
+    generate_html.py 產出的靜態版本視覺/互動邏輯完全一致)。
+  - 管理員上傳(密碼保護):上傳新月份 Excel,解析後併入 data.json,寫回 GitHub。
+
+資料的唯一來源是 GitHub repo 裡的 data.json;每次上傳都會讀最新版本、合併、
+寫回,並清除快取讓所有使用者立即看到最新資料。
+"""
+import base64
+import json
+
+import requests
+import streamlit as st
+import streamlit.components.v1 as components
+
+from dashboard_template import render_dashboard_html
+from pipeline_common import df_to_records, load_any, upsert_month
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+# repo/branch/path 可以直接改這幾個常數,或改在 Streamlit Secrets 裡覆寫
+# (st.secrets 裡若有同名設定,優先採用 secrets 的值)。
+GITHUB_REPO = st.secrets.get("GITHUB_REPO", "your-org/q14-dashboard")  # 例如 "fuqiang/q14-dashboard"
+GITHUB_BRANCH = st.secrets.get("GITHUB_BRANCH", "main")
+DATA_PATH = st.secrets.get("DATA_PATH", "data.json")
+
+ADMIN_PASSWORD = st.secrets.get("ADMIN_PASSWORD")
+GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN")
+
+API_BASE = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DATA_PATH}"
+
+MONTH_NAMES_ZH = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+
+
+# ---------------------------------------------------------------------------
+# GitHub read/write helpers
+# ---------------------------------------------------------------------------
+def _gh_headers():
+    return {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+    }
+
+
+def gh_get_data():
+    """回傳 (data_dict, sha)。若檔案不存在,回傳 (None, None)。"""
+    resp = requests.get(API_BASE, headers=_gh_headers(), params={"ref": GITHUB_BRANCH}, timeout=20)
+    if resp.status_code == 404:
+        return None, None
+    resp.raise_for_status()
+    payload = resp.json()
+    content = base64.b64decode(payload["content"]).decode("utf-8")
+    return json.loads(content), payload["sha"]
+
+
+def gh_put_data(data, sha, message):
+    body = {
+        "message": message,
+        "content": base64.b64encode(json.dumps(data, ensure_ascii=False).encode("utf-8")).decode("ascii"),
+        "branch": GITHUB_BRANCH,
+    }
+    if sha:
+        body["sha"] = sha
+    resp = requests.put(API_BASE, headers=_gh_headers(), json=body, timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def load_data_cached():
+    return gh_get_data()
+
+
+# ---------------------------------------------------------------------------
+# Page setup
+# ---------------------------------------------------------------------------
+st.set_page_config(page_title="Q14 產品品質儀表板", layout="wide")
+
+if not GITHUB_TOKEN or GITHUB_REPO == "your-org/q14-dashboard":
+    st.warning(
+        "尚未設定 GitHub 連線(GITHUB_TOKEN / GITHUB_REPO)。請參考部署說明文件,"
+        "在 Streamlit Secrets 裡設定好之後,才能正常讀取/寫入資料。"
+    )
+
+try:
+    data, data_sha = load_data_cached()
+except Exception as e:
+    st.error(f"讀取 GitHub 上的資料時發生錯誤,請確認 GITHUB_TOKEN / GITHUB_REPO 設定是否正確。錯誤訊息:{e}")
+    st.stop()
+
+if data is None:
+    st.info("目前 GitHub repo 裡還沒有 data.json,請先用下方管理員區塊上傳第一份月資料,或手動把初始 data.json 放進 repo。")
+    data = {
+        "months": [], "month_display": {}, "monthly_summary": [], "category_summary": [],
+        "defect_summary": [], "work_orders": [], "subcategory_names": {}, "generated_note": "尚無資料",
+    }
+
+# ---------------------------------------------------------------------------
+# 檢視者畫面:嵌入既有的儀表板 HTML(與獨立版 dashboard.html 完全同一套樣板)
+# ---------------------------------------------------------------------------
+html = render_dashboard_html(data)
+components.html(html, height=4000, scrolling=True)
+
+# ---------------------------------------------------------------------------
+# 管理員區塊(側邊欄,密碼保護)
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.header("管理員專區")
+
+    with st.expander("使用說明(管理員)", expanded=False):
+        st.markdown(
+            "**上傳新月份資料**:輸入管理員密碼解鎖後,選擇該份 Excel 對應的年、月,"
+            "再選擇檔案上傳。支援正常的 .xlsx 檔,也支援像早期匯出那種「副檔名是 .xls "
+            "但實際是 HTML 格式」的檔案,不用另外轉檔。\n\n"
+            "**重複上傳同一個月份**:如果選的年月在現有資料裡已經存在(例如要更正資料),"
+            "系統會先提示「即將覆蓋既有資料」,確認後才會真正覆蓋,不會誤觸。\n\n"
+            "**補上更早的月份**:資料是依年月自動排序的,不是只能往後接,所以之後要回頭"
+            "補更早的月份(例如現在才補 1 月),一樣直接上傳即可,趨勢圖會自動排在正確位置。\n\n"
+            "**次類代碼對照名稱**:這份對照表是固定放在 repo 裡的參考資料,不需要每月重傳,"
+            "除非對照表本身有異動,才需要更新 repo 裡的 `產品次類.xlsx` 並重新產生對照內容。"
+        )
+
+    if "admin_ok" not in st.session_state:
+        st.session_state.admin_ok = False
+
+    if not st.session_state.admin_ok:
+        pw = st.text_input("管理員密碼", type="password")
+        if st.button("解鎖"):
+            if ADMIN_PASSWORD and pw == ADMIN_PASSWORD:
+                st.session_state.admin_ok = True
+                st.rerun()
+            else:
+                st.error("密碼不正確。")
+    else:
+        st.success("已解鎖管理員功能")
+        if st.button("鎖回一般檢視"):
+            st.session_state.admin_ok = False
+            st.rerun()
+
+        st.divider()
+        st.subheader("上傳新月份 Excel")
+
+        existing_months = sorted(data.get("months", []))
+        if existing_months:
+            st.caption("目前已有月份:" + "、".join(data["month_display"].get(m, m) for m in existing_months))
+        else:
+            st.caption("目前尚無任何月份資料。")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            year = st.number_input("年(西元)", min_value=2020, max_value=2100, value=2026, step=1)
+        with col2:
+            month_idx = st.selectbox("月", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES_ZH[m - 1], index=6)
+        month_key = f"{int(year):04d}-{int(month_idx):02d}"
+        month_label = MONTH_NAMES_ZH[int(month_idx) - 1]
+
+        uploaded = st.file_uploader("選擇 Excel 檔(.xlsx 或 .xls)", type=["xlsx", "xls", "xlsm"])
+
+        will_overwrite = month_key in existing_months
+        if will_overwrite:
+            st.warning(f"{month_label}({month_key})已經有資料,上傳後會覆蓋既有資料。")
+
+        confirm_ready = True
+        if will_overwrite:
+            confirm_ready = st.checkbox(f"我確定要覆蓋 {month_label} 的既有資料")
+
+        if uploaded is not None and st.button("送出並更新儀表板", disabled=not confirm_ready):
+            try:
+                with st.spinner("解析檔案並更新資料中..."):
+                    df = load_any(uploaded.name, uploaded.getvalue())
+                    new_records = df_to_records(df, month_key)
+                    if not new_records:
+                        st.error("這份檔案解析後沒有任何有效資料列(PD 欄位皆為空),請確認檔案內容是否正確。")
+                        st.stop()
+
+                    latest_data, latest_sha = gh_get_data()
+                    if latest_data is None:
+                        latest_data = data
+                        latest_sha = data_sha
+
+                    updated = upsert_month(latest_data, month_key, new_records)
+                    updated["month_display"][month_key] = month_label
+
+                    gh_put_data(
+                        updated, latest_sha,
+                        message=f"更新 {month_key} 資料(透過儀表板管理員上傳)",
+                    )
+                    load_data_cached.clear()
+
+                st.success(f"{month_label} 的資料已更新,頁面即將重新整理。")
+                st.rerun()
+            except Exception as e:
+                st.error(f"上傳處理失敗:{e}")

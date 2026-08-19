@@ -1,0 +1,715 @@
+import json
+
+TEMPLATE = r"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Q14 產品品質儀表板</title>
+<style>
+  :root {
+    --surface-1: #fcfcfb;
+    --page-plane: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --gridline: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6;
+    --series-1-wash: rgba(42,120,214,0.10);
+    --good: #0ca30c;
+    --warning: #fab219;
+    --serious: #ec835a;
+    --critical: #d03b3b;
+    --success-text: #006300;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --surface-1: #1a1a19;
+    --page-plane: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --gridline: #2c2c2a;
+    --baseline: #383835;
+    --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5;
+    --series-1-wash: rgba(57,135,229,0.14);
+    --good: #0ca30c;
+    --warning: #fab219;
+    --serious: #ec835a;
+    --critical: #e66767;
+    --success-text: #0ca30c;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--page-plane);
+    color: var(--text-primary);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
+  header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+  h1 { font-size: 21px; font-weight: 650; margin: 0 0 4px; }
+  .subtitle { font-size: 13px; color: var(--text-secondary); margin: 0; }
+  .theme-toggle {
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; cursor: pointer;
+  }
+  .theme-toggle:hover { color: var(--text-primary); }
+
+  .usage-guide {
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1);
+    margin-bottom: 16px; padding: 2px 16px;
+  }
+  .usage-guide summary {
+    cursor: pointer; font-size: 13px; font-weight: 650; color: var(--text-secondary);
+    padding: 11px 2px; list-style: none;
+  }
+  .usage-guide summary::-webkit-details-marker { display: none; }
+  .usage-guide summary::before { content: '▸ '; display: inline-block; }
+  .usage-guide[open] summary::before { content: '▾ '; }
+  .usage-guide[open] summary { color: var(--text-primary); }
+  .usage-guide .guide-body { font-size: 12.5px; color: var(--text-secondary); line-height: 1.75; padding: 2px 2px 14px; }
+  .usage-guide .guide-body p { margin: 0 0 8px; }
+  .usage-guide .guide-body b { color: var(--text-primary); }
+
+  .tabs { display: flex; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .tab-btn {
+    font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--text-secondary);
+    background: transparent; border: none; padding: 10px 16px; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab-btn:hover { color: var(--text-primary); }
+  .tab-btn.active { color: var(--series-1); border-bottom-color: var(--series-1); }
+  .tab-badge {
+    display: inline-block; font-size: 9.5px; font-weight: 700; color: #ffffff;
+    background: var(--series-1); border-radius: 999px; padding: 1px 6px; margin-left: 5px;
+    vertical-align: 2px; letter-spacing: 0.02em;
+  }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+  .stat-tile {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .stat-label { font-size: 12.5px; color: var(--text-secondary); margin-bottom: 8px; }
+  .stat-value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+  .stat-delta { font-size: 12px; margin-top: 6px; display: flex; align-items: center; gap: 4px; }
+  .stat-delta.good { color: var(--success-text); }
+  .stat-delta.bad { color: var(--critical); }
+  .stat-delta.flat { color: var(--text-muted); }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px 20px; margin-bottom: 18px;
+  }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-title { font-size: 14.5px; font-weight: 650; }
+  .card-caption { font-size: 12px; color: var(--text-muted); }
+  .link-btn {
+    border: none; background: transparent; color: var(--series-1); font-size: 12px; cursor: pointer;
+    padding: 2px 0; text-decoration: underline; text-underline-offset: 2px;
+  }
+
+  .filter-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 16px; margin-bottom: 18px;
+  }
+  .filter-group { display: flex; align-items: center; gap: 6px; }
+  .filter-group label { font-size: 12px; color: var(--text-secondary); }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    font-family: inherit; font-size: 12.5px; padding: 6px 13px; border: none; cursor: pointer;
+    background: var(--surface-1); color: var(--text-secondary); border-right: 1px solid var(--border);
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button.active { background: var(--series-1); color: #ffffff; }
+
+  /* Trend line chart */
+  .trend-svg { width: 100%; height: auto; overflow: visible; }
+  .trend-dot { cursor: pointer; }
+  .trend-point-label { font-size: 11px; fill: var(--text-secondary); font-weight: 600; }
+  .trend-month-label { font-size: 11.5px; fill: var(--text-muted); }
+  .trend-gridline { stroke: var(--gridline); stroke-width: 1; }
+
+  /* Bar rows (used inside expanded card detail) */
+  .bar-row { display: grid; grid-template-columns: 100px 1fr 50px; align-items: center; gap: 8px; padding: 4px 0; }
+  .bar-row .name { font-size: 12px; color: var(--text-secondary); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { position: relative; height: 16px; }
+  .bar-fill { position: absolute; left: 0; top: 2px; height: 12px; border-radius: 0 3px 3px 0; min-width: 3px; }
+  .bar-row .val { font-size: 11.5px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+  .legend-row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.data-table th {
+    text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 11.5px;
+    padding: 7px 9px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  table.data-table th.num, table.data-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.data-table td { padding: 6px 9px; border-bottom: 1px solid var(--gridline); vertical-align: middle; }
+  table.data-table tbody tr:hover { background: var(--series-1-wash); }
+
+  .status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+  .status-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+
+  .table-scroll { max-height: 320px; overflow-y: auto; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .table-scroll table.data-table { min-width: 420px; }
+  .table-scroll table.data-table th { position: sticky; top: 0; background: var(--surface-1); z-index: 1; }
+
+  .empty-note { font-size: 12.5px; color: var(--text-muted); padding: 18px 4px; text-align: center; }
+
+  footer.note { font-size: 11.5px; color: var(--text-muted); margin-top: 26px; line-height: 1.7; }
+
+  /* Category status cards */
+  .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+  .category-card { border: 1px solid var(--border); border-radius: 12px; background: var(--page-plane); overflow: hidden; }
+  .category-card.expanded { grid-column: 1 / -1; }
+  .card-summary { padding: 20px 22px; cursor: pointer; }
+  .card-summary:hover { background: var(--series-1-wash); }
+  .card-card-top { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  .status-dot-lg { width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0; }
+  .card-name { font-size: 16px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-rate { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; margin-bottom: 4px; font-variant-numeric: normal; }
+  .card-delta-row { min-height: 20px; margin-bottom: 10px; font-size: 13px; }
+  .card-spark { display: block; width: 100%; height: 40px; margin-bottom: 10px; }
+  .card-meta { font-size: 13px; color: var(--text-muted); }
+  .card-detail { padding: 6px 22px 22px; border-top: 1px solid var(--border); }
+  .card-detail-title { font-size: 13px; font-weight: 650; color: var(--text-secondary); margin-bottom: 6px; }
+  .anomaly-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--gridline); }
+  .anomaly-pd { color: var(--text-secondary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .anomaly-rate { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .kpi-row { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1>Q14 產品品質儀表板</h1>
+      <p class="subtitle" id="subtitleNote">依類型檢視,聚焦趨勢與大類健康狀態</p>
+    </div>
+    <button class="theme-toggle" id="themeToggle" type="button">切換深色模式</button>
+  </header>
+
+  <details class="usage-guide" id="usageGuide">
+    <summary>使用說明</summary>
+    <div class="guide-body">
+      <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
+      <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
+      <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目明細、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
+    </div>
+  </details>
+
+  <nav class="tabs" id="tabNav"></nav>
+
+  <div class="filter-row">
+    <div class="filter-group">
+      <label>當月焦點</label>
+      <div class="seg" id="monthSeg"></div>
+    </div>
+    <span class="card-caption" id="scopeNote"></span>
+  </div>
+
+  <section class="kpi-row" id="kpiRow"></section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="trendTitle">不良率趨勢</div>
+        <div class="card-caption">點選任一資料點可切換上方「當月焦點」</div>
+      </div>
+    </div>
+    <div id="heroTrend" style="position:relative;"></div>
+    <div id="trendEmptyNote" class="empty-note" style="display:none;"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title">大類健康狀態</div>
+        <div class="card-caption">依當月不良率高到低排序;點卡片可展開不良明細、異常工單與次類資料</div>
+      </div>
+    </div>
+    <div class="legend-row" id="statusLegend"></div>
+    <div class="card-grid" id="cardGrid"></div>
+  </section>
+
+  <footer class="note" id="footerNote"></footer>
+
+</div>
+
+<script id="dashboard-data" type="application/json">__DATA_JSON__</script>
+<script>
+const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
+const MONTHS = DATA.months;
+const MLABEL = DATA.month_display;
+const SUBCAT_NAMES = DATA.subcategory_names || {};
+
+const TYPE_PRIORITY = ['半成品', '成品', '物料', '樣品', '重工'];
+const existingTypes = new Set(DATA.work_orders.map(w => w.type));
+const orderedTypes = [
+  ...TYPE_PRIORITY.filter(t => existingTypes.has(t)),
+  ...Array.from(existingTypes).filter(t => !TYPE_PRIORITY.includes(t)).sort(),
+];
+const TABS = ['overview', ...orderedTypes];
+const TAB_LABEL = { overview: '總覽' };
+orderedTypes.forEach(t => { TAB_LABEL[t] = t; });
+const PROCESS_NOTE = { '半成品': '製程範圍:成型、加工段', '成品': '製程範圍:包裝段' };
+
+const state = {
+  activeTab: 'overview',
+  focusMonth: MONTHS[MONTHS.length - 1],
+  expandedCat: {},   // tab -> category name currently expanded (or undefined)
+  subShown: {},       // "tab|category" -> bool
+};
+
+function fmtInt(n) { return Math.round(n).toLocaleString('zh-Hant'); }
+function fmtRate(n) { return (Math.round(n * 100) / 100).toFixed(2) + '%'; }
+
+function statusForRate(rate) {
+  if (rate <= 1) return { level: 'good', color: 'var(--good)', label: '正常' };
+  if (rate <= 5) return { level: 'warning', color: 'var(--warning)', label: '需留意' };
+  if (rate <= 15) return { level: 'serious', color: 'var(--serious)', label: '偏高' };
+  return { level: 'critical', color: 'var(--critical)', label: '嚴重' };
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ---------- derived data ----------
+function ordersForMonth(month) {
+  return DATA.work_orders.filter(w => w.month === month);
+}
+function applyType(rows, type) {
+  return type === 'all' ? rows : rows.filter(w => w.type === type);
+}
+function applyCategory(rows, cat) {
+  return cat === 'all' ? rows : rows.filter(w => w.category === cat);
+}
+function aggregate(rows) {
+  const completed = rows.reduce((a, r) => a + r.completed, 0);
+  const bad = rows.reduce((a, r) => a + r.bad, 0);
+  return { completed, bad, rate: completed ? (bad / completed * 100) : 0, count: rows.length };
+}
+function categoryAgg(month, type) {
+  const rows = applyType(ordersForMonth(month), type);
+  const groups = {};
+  rows.forEach(r => {
+    if (!groups[r.category]) groups[r.category] = [];
+    groups[r.category].push(r);
+  });
+  return Object.entries(groups).map(([category, rs]) => {
+    const a = aggregate(rs);
+    return { category, ...a };
+  }).sort((a, b) => b.rate - a.rate);
+}
+function defectAgg(rows) {
+  const totals = {};
+  rows.forEach(r => {
+    Object.entries(r.defects).forEach(([name, cnt]) => {
+      totals[name] = (totals[name] || 0) + cnt;
+    });
+  });
+  return Object.entries(totals).map(([defect, count]) => ({ defect, count })).sort((a, b) => b.count - a.count);
+}
+function currentTypeKey() { return state.activeTab === 'overview' ? 'all' : state.activeTab; }
+
+// ---------- Tabs & month selector ----------
+function renderTabNav() {
+  const el = document.getElementById('tabNav');
+  el.innerHTML = TABS.map(t => {
+    const badge = t === '半成品' ? '<span class="tab-badge">重點</span>' : '';
+    return `<button class="tab-btn ${state.activeTab === t ? 'active' : ''}" data-tab="${escapeHtml(t)}" type="button">${escapeHtml(TAB_LABEL[t])}${badge}</button>`;
+  }).join('');
+  el.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => setActiveTab(b.dataset.tab));
+  });
+}
+function setActiveTab(tab) {
+  state.activeTab = tab;
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function renderMonthSeg() {
+  const el = document.getElementById('monthSeg');
+  el.innerHTML = MONTHS.map(m =>
+    `<button data-month="${m}" class="${state.focusMonth === m ? 'active' : ''}">${MLABEL[m]}</button>`
+  ).join('');
+  el.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => { state.focusMonth = b.dataset.month; renderAll(); });
+  });
+}
+function renderScopeNote() {
+  const label = state.activeTab === 'overview' ? '全部類型' : `類型:${state.activeTab}`;
+  const note = PROCESS_NOTE[state.activeTab] ? `(${PROCESS_NOTE[state.activeTab]})` : '';
+  document.getElementById('scopeNote').textContent = `目前顯示 — ${label}${note}`;
+}
+function fmtMonthFull(m) {
+  const [y, mm] = m.split('-');
+  return `${y}年${parseInt(mm, 10)}月`;
+}
+function renderSubtitle() {
+  const el = document.getElementById('subtitleNote');
+  if (!MONTHS.length) { el.textContent = '依類型檢視,聚焦趨勢與大類健康狀態'; return; }
+  const firstM = MONTHS[0], lastM = MONTHS[MONTHS.length - 1];
+  const fy = firstM.split('-')[0], ly = lastM.split('-')[0];
+  let range;
+  if (MONTHS.length === 1) { range = fmtMonthFull(firstM); }
+  else if (fy === ly) { range = `${fy}年${parseInt(firstM.split('-')[1], 10)}–${parseInt(lastM.split('-')[1], 10)}月`; }
+  else { range = `${fmtMonthFull(firstM)} – ${fmtMonthFull(lastM)}`; }
+  el.textContent = `資料範圍:${range}・依類型檢視,聚焦趨勢與大類健康狀態`;
+}
+
+// ---------- KPI ----------
+function renderKPI() {
+  const typeKey = currentTypeKey();
+  const idx = MONTHS.indexOf(state.focusMonth);
+  const rows = applyType(ordersForMonth(state.focusMonth), typeKey);
+  const cur = aggregate(rows);
+  const el = document.getElementById('kpiRow');
+
+  if (cur.count === 0) {
+    el.innerHTML = `<div class="empty-note" style="grid-column:1/-1;">${MLABEL[state.focusMonth]}「${escapeHtml(TAB_LABEL[state.activeTab])}」沒有工單資料,可切換上方月份查看。</div>`;
+    return;
+  }
+
+  let prevDeltaHtml = '';
+  if (idx > 0) {
+    const prevRows = applyType(ordersForMonth(MONTHS[idx - 1]), typeKey);
+    const prev = aggregate(prevRows);
+    if (prev.count > 0) {
+      const diff = cur.rate - prev.rate;
+      const cls = Math.abs(diff) < 0.01 ? 'flat' : (diff > 0 ? 'bad' : 'good');
+      const arrow = diff > 0 ? '↑' : (diff < 0 ? '↓' : '→');
+      prevDeltaHtml = `<div class="stat-delta ${cls}">${arrow} 較${MLABEL[MONTHS[idx-1]]}${diff>=0?'+':''}${diff.toFixed(2)}%</div>`;
+    }
+  }
+  const tiles = [
+    { label: `${MLABEL[state.focusMonth]}完工量`, value: fmtInt(cur.completed), delta: '' },
+    { label: `${MLABEL[state.focusMonth]}不良數`, value: fmtInt(cur.bad), delta: '' },
+    { label: `${MLABEL[state.focusMonth]}不良率`, value: fmtRate(cur.rate), delta: prevDeltaHtml },
+    { label: `${MLABEL[state.focusMonth]}工單數`, value: fmtInt(cur.count), delta: '' },
+  ];
+  el.innerHTML = tiles.map(t => `
+    <div class="stat-tile">
+      <div class="stat-label">${t.label}</div>
+      <div class="stat-value">${t.value}</div>
+      ${t.delta}
+    </div>
+  `).join('');
+}
+
+// ---------- Hero trend (single line, gaps where a type has no data that month) ----------
+function niceAxis(maxVal, targetSteps) {
+  if (maxVal <= 0) return { step: 1, max: targetSteps };
+  const rough = maxVal / targetSteps;
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+  const norm = rough / mag;
+  let niceNorm;
+  if (norm < 1.5) niceNorm = 1;
+  else if (norm < 3) niceNorm = 2;
+  else if (norm < 7) niceNorm = 5;
+  else niceNorm = 10;
+  const step = niceNorm * mag;
+  let max = step * targetSteps;
+  while (max < maxVal) max += step;
+  return { step, max };
+}
+
+function renderHeroTrend() {
+  const typeKey = currentTypeKey();
+  document.getElementById('trendTitle').textContent =
+    `${state.activeTab === 'overview' ? '全部類型' : state.activeTab} 不良率趨勢`;
+
+  const pts = MONTHS.map(m => {
+    const rows = applyType(ordersForMonth(m), typeKey);
+    return rows.length ? aggregate(rows).rate : null;
+  });
+  const chartEl = document.getElementById('heroTrend');
+  const noticeEl = document.getElementById('trendEmptyNote');
+  const vals = pts.filter(v => v !== null);
+  if (!vals.length) {
+    noticeEl.style.display = 'block';
+    noticeEl.textContent = '此類型目前沒有任何月份的資料。';
+    chartEl.innerHTML = '';
+    return;
+  }
+  noticeEl.style.display = 'none';
+
+  const w = 1100, h = 220, padL = 46, padR = 30, padT = 26, padB = 34;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const rawMax = Math.max(...vals, 0.01) * 1.15;
+  const { step: axisStep, max: maxRate } = niceAxis(rawMax, 4);
+  const x = i => padL + (plotW * i / (MONTHS.length - 1));
+  const y = v => padT + plotH - (plotH * v / maxRate);
+
+  let gridlines = '';
+  for (let val = 0; val <= maxRate + 1e-9; val += axisStep) {
+    const yy = y(val);
+    gridlines += `<line class="trend-gridline" x1="${padL}" y1="${yy}" x2="${w - padR}" y2="${yy}"></line>`;
+    gridlines += `<text x="${padL - 10}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--text-muted)">${val.toFixed(1)}%</text>`;
+  }
+
+  let d = ''; let started = false;
+  pts.forEach((v, i) => {
+    if (v === null) { started = false; return; }
+    d += `${started ? 'L' : 'M'} ${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+    started = true;
+  });
+
+  let dots = pts.map((v, i) => {
+    const isFocus = MONTHS[i] === state.focusMonth;
+    const monthLabel = `<text class="trend-month-label" x="${x(i).toFixed(1)}" y="${h - 10}" text-anchor="middle">${MLABEL[MONTHS[i]]}${isFocus ? '（焦點）' : ''}</text>`;
+    if (v === null) {
+      return `<g class="trend-dot" data-month="${MONTHS[i]}" tabindex="0" role="button" aria-label="${MLABEL[MONTHS[i]]} 無資料">
+        <circle cx="${x(i).toFixed(1)}" cy="${y(0).toFixed(1)}" r="16" fill="transparent"></circle>
+        ${monthLabel}
+      </g>`;
+    }
+    const r = isFocus ? 7 : 5;
+    return `
+      <g class="trend-dot" data-month="${MONTHS[i]}" tabindex="0" role="button" aria-label="${MLABEL[MONTHS[i]]} 不良率 ${fmtRate(v)}">
+        <circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="16" fill="transparent"></circle>
+        <circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${r}" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"></circle>
+        <text class="trend-point-label" x="${x(i).toFixed(1)}" y="${y(v).toFixed(1) - 14}" text-anchor="middle">${fmtRate(v)}</text>
+        ${monthLabel}
+      </g>`;
+  }).join('');
+
+  chartEl.innerHTML = `
+    <svg class="trend-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="不良率趨勢折線圖">
+      ${gridlines}
+      <path d="${d}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
+      ${dots}
+    </svg>
+  `;
+  chartEl.querySelectorAll('.trend-dot').forEach(dot => {
+    dot.addEventListener('click', () => { state.focusMonth = dot.dataset.month; renderAll(); });
+    dot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { state.focusMonth = dot.dataset.month; renderAll(); } });
+  });
+}
+
+// ---------- Status legend ----------
+function renderStatusLegend() {
+  const items = [
+    { label: '正常 (≤1%)', color: 'var(--good)' },
+    { label: '需留意 (1–5%)', color: 'var(--warning)' },
+    { label: '偏高 (5–15%)', color: 'var(--serious)' },
+    { label: '嚴重 (>15%)', color: 'var(--critical)' },
+  ];
+  document.getElementById('statusLegend').innerHTML = items.map(i =>
+    `<span class="legend-item"><span class="legend-dot" style="background:${i.color}"></span>${i.label}</span>`
+  ).join('');
+}
+
+// ---------- Sparkline ----------
+function sparklineSvg(points) {
+  const w = 140, h = 40, pad = 4;
+  const vals = points.filter(v => v !== null);
+  if (!vals.length) return `<svg class="card-spark" viewBox="0 0 ${w} ${h}"></svg>`;
+  const max = Math.max(...vals, 0.01) * 1.2;
+  const n = points.length;
+  const x = i => pad + (w - 2 * pad) * i / (n - 1);
+  const y = v => h - pad - (h - 2 * pad) * v / max;
+  let d = ''; let started = false;
+  points.forEach((v, i) => {
+    if (v === null) { started = false; return; }
+    d += `${started ? 'L' : 'M'} ${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+    started = true;
+  });
+  const dots = points.map((v, i) => {
+    if (v === null) return '';
+    const r = i === n - 1 ? 4 : 2.6;
+    const op = i === n - 1 ? '1' : '0.55';
+    return `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${r}" fill="var(--series-1)" opacity="${op}"></circle>`;
+  }).join('');
+  return `<svg class="card-spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--series-1)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"></path>${dots}</svg>`;
+}
+
+// ---------- Category status cards ----------
+function renderCardGrid() {
+  const typeKey = currentTypeKey();
+  const rows = categoryAgg(state.focusMonth, typeKey);
+  const grid = document.getElementById('cardGrid');
+
+  if (!rows.length) {
+    grid.innerHTML = `<div class="empty-note" style="grid-column:1/-1;">${MLABEL[state.focusMonth]}「${escapeHtml(TAB_LABEL[state.activeTab])}」沒有工單資料,可切換上方月份查看。</div>`;
+    return;
+  }
+
+  grid.innerHTML = rows.map(row => cardHtml(row, typeKey)).join('');
+
+  grid.querySelectorAll('.card-summary').forEach(el => {
+    el.addEventListener('click', () => {
+      const cat = el.dataset.category;
+      const cur = state.expandedCat[state.activeTab];
+      state.expandedCat[state.activeTab] = (cur === cat) ? null : cat;
+      renderCardGrid();
+    });
+  });
+  grid.querySelectorAll('.sub-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.subkey;
+      state.subShown[k] = !state.subShown[k];
+      renderCardGrid();
+    });
+  });
+}
+
+function cardHtml(row, typeKey) {
+  const st = statusForRate(row.rate);
+  const idx = MONTHS.indexOf(state.focusMonth);
+  const pts = MONTHS.map(m => {
+    const r2 = applyCategory(applyType(ordersForMonth(m), typeKey), row.category);
+    return r2.length ? aggregate(r2).rate : null;
+  });
+  let deltaHtml = '';
+  if (idx > 0 && pts[idx] !== null && pts[idx - 1] !== null) {
+    const diff = pts[idx] - pts[idx - 1];
+    const cls = Math.abs(diff) < 0.01 ? 'flat' : (diff > 0 ? 'bad' : 'good');
+    const arrow = diff > 0 ? '↑' : (diff < 0 ? '↓' : '→');
+    deltaHtml = `<span class="stat-delta ${cls}" style="margin-top:0;">${arrow} ${diff>=0?'+':''}${diff.toFixed(2)}%</span>`;
+  }
+  const lowSample = row.count < 10;
+  const isExpanded = state.expandedCat[state.activeTab] === row.category;
+
+  return `
+    <div class="category-card ${isExpanded ? 'expanded' : ''}">
+      <div class="card-summary" data-category="${escapeHtml(row.category)}">
+        <div class="card-card-top">
+          <span class="status-dot-lg" style="background:${st.color}"></span>
+          <span class="card-name">${escapeHtml(row.category)}</span>
+        </div>
+        <div class="card-rate">${fmtRate(row.rate)}</div>
+        <div class="card-delta-row">${deltaHtml}</div>
+        ${sparklineSvg(pts)}
+        <div class="card-meta">完工量 ${fmtInt(row.completed)}${lowSample ? ` · n=${row.count}` : ''}</div>
+      </div>
+      ${isExpanded ? buildCardDetail(row, typeKey) : ''}
+    </div>`;
+}
+
+function buildCardDetail(row, typeKey) {
+  const rows = applyCategory(applyType(ordersForMonth(state.focusMonth), typeKey), row.category);
+  const defects = defectAgg(rows);
+  const TOP = 8;
+  const top = defects.slice(0, TOP);
+  const rest = defects.slice(TOP);
+  const restSum = rest.reduce((a, d) => a + d.count, 0);
+  const display = restSum > 0 ? [...top, { defect: `其他 ${rest.length} 項`, count: restSum, isOther: true }] : top;
+  const maxCount = Math.max(...display.map(d => d.count), 1);
+  const defectHtml = display.length ? display.map(d => {
+    const wpct = Math.max(2, (d.count / maxCount) * 100);
+    return `<div class="bar-row">
+      <div class="name">${escapeHtml(d.defect)}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:${d.isOther ? 'var(--text-muted)' : 'var(--series-1)'};"></div></div>
+      <div class="val">${fmtInt(d.count)}</div>
+    </div>`;
+  }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
+
+  const ANOM_N = 8;
+  const anomalies = rows.filter(r => r.bad > 0).slice().sort((a, b) => b.rate - a.rate).slice(0, ANOM_N);
+  const anomalyHtml = anomalies.length ? anomalies.map(r => {
+    const s = statusForRate(r.rate);
+    return `<div class="anomaly-row">
+      <span class="status-dot" style="background:${s.color}"></span>
+      <span class="anomaly-pd">${escapeHtml(r.pd)} · ${escapeHtml(r.product)}</span>
+      <span class="anomaly-rate">${fmtRate(r.rate)}</span>
+    </div>`;
+  }).join('') : '<div class="empty-note">本月此大類沒有異常工單</div>';
+
+  const subKey = state.activeTab + '|' + row.category;
+  const subShown = !!state.subShown[subKey];
+  const subAgg = {};
+  rows.forEach(r => {
+    const k = r.subcategory;
+    if (!subAgg[k]) subAgg[k] = { completed: 0, bad: 0, count: 0 };
+    subAgg[k].completed += r.completed;
+    subAgg[k].bad += r.bad;
+    subAgg[k].count += 1;
+  });
+  const subRows = Object.entries(subAgg).map(([code, v]) => ({
+    code,
+    name: SUBCAT_NAMES[code] || code,
+    completed: v.completed,
+    bad: v.bad,
+    count: v.count,
+    rate: v.completed ? v.bad / v.completed * 100 : 0,
+  })).sort((a, b) => b.rate - a.rate);
+
+  const subTableHtml = subShown ? `
+    <div class="table-scroll" style="margin-top:8px;">
+      <table class="data-table">
+        <thead><tr><th>次類</th><th class="num">完工量</th><th class="num">不良數</th><th class="num">不良率</th></tr></thead>
+        <tbody>
+          ${subRows.map(s => `<tr><td>${escapeHtml(s.name)} <span style="color:var(--text-muted);">(${escapeHtml(s.code)})</span></td><td class="num">${fmtInt(s.completed)}</td><td class="num">${fmtInt(s.bad)}</td><td class="num">${fmtRate(s.rate)}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">無資料</td></tr>'}
+        </tbody>
+      </table>
+    </div>` : '';
+
+  return `
+    <div class="card-detail">
+      <div class="card-detail-title">不良項目明細</div>
+      ${defectHtml}
+      <div class="card-detail-title" style="margin-top:14px;">異常工單(前 ${anomalies.length} 筆)</div>
+      ${anomalyHtml}
+      <button class="link-btn sub-toggle" data-subkey="${escapeHtml(subKey)}" type="button" style="margin-top:14px;">${subShown ? '隱藏次類明細 ▴' : '顯示次類明細(依代碼查名稱) ▾'}</button>
+      ${subTableHtml}
+    </div>`;
+}
+
+// ---------- render orchestration ----------
+function renderAll() {
+  renderTabNav();
+  renderMonthSeg();
+  renderScopeNote();
+  renderKPI();
+  renderHeroTrend();
+  renderStatusLegend();
+  renderCardGrid();
+}
+
+const themeToggle = document.getElementById('themeToggle');
+function applyTheme(mode) {
+  if (mode === 'dark') { document.documentElement.setAttribute('data-theme', 'dark'); themeToggle.textContent = '切換淺色模式'; }
+  else { document.documentElement.setAttribute('data-theme', 'light'); themeToggle.textContent = '切換深色模式'; }
+}
+let currentTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+applyTheme(currentTheme);
+themeToggle.addEventListener('click', () => {
+  currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+  applyTheme(currentTheme);
+});
+
+document.getElementById('footerNote').innerHTML =
+  `資料來源:${escapeHtml(DATA.generated_note)}。分頁依產品類型呈現各自的不良率趨勢與大類健康狀態;點開大類卡片可查看不良項目明細、當月異常工單,以及依代碼對照名稱的次類明細。`;
+
+renderSubtitle();
+renderAll();
+</script>
+</body>
+</html>
+"""
+
+def render_dashboard_html(data: dict) -> str:
+    """Render the full self-contained dashboard HTML for the given data dict.
+
+    `data` must match the schema produced by pipeline_common.build_dataset():
+    months, month_display, monthly_summary, category_summary, defect_summary,
+    work_orders, subcategory_names, generated_note.
+    """
+    data_json = json.dumps(data, ensure_ascii=False).replace('</script>', '<\\/script>')
+    return TEMPLATE.replace('__DATA_JSON__', data_json)
