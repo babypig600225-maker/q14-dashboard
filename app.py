@@ -10,6 +10,7 @@
 """
 import base64
 import json
+import time
 
 import requests
 import streamlit as st
@@ -45,18 +46,37 @@ def _gh_headers():
     }
 
 
-def gh_get_data():
+def _gh_get_data_once():
     """回傳 (data_dict, sha)。若檔案不存在,回傳 (None, None)。"""
     resp = requests.get(API_BASE, headers=_gh_headers(), params={"ref": GITHUB_BRANCH}, timeout=20)
     if resp.status_code == 404:
         return None, None
     resp.raise_for_status()
+    if not resp.text.strip():
+        # GitHub 偶爾會在短時間內連續呼叫 API 時回傳空的 200 回應(暫時性問題,
+        # 不是資料真的不見了),讓呼叫端重試即可。
+        raise ValueError("GitHub API 回傳了空內容(通常是短時間內請求太頻繁造成的暫時性問題)")
     payload = resp.json()
     content = base64.b64decode(payload["content"]).decode("utf-8")
     return json.loads(content), payload["sha"]
 
 
-def gh_put_data(data, sha, message):
+def gh_get_data(retries=3, backoff=1.5):
+    """帶重試的讀取:GitHub API 偶爾會因為短時間內連續呼叫而回傳空內容或
+    暫時性錯誤,重試幾次通常就能成功,不需要讓使用者看到整頁錯誤。
+    """
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return _gh_get_data_once()
+        except (ValueError, json.JSONDecodeError, requests.exceptions.RequestException) as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(backoff * (attempt + 1))
+    raise last_err
+
+
+def gh_put_data(data, sha, message, retries=2, backoff=1.5):
     body = {
         "message": message,
         "content": base64.b64encode(json.dumps(data, ensure_ascii=False).encode("utf-8")).decode("ascii"),
@@ -64,9 +84,17 @@ def gh_put_data(data, sha, message):
     }
     if sha:
         body["sha"] = sha
-    resp = requests.put(API_BASE, headers=_gh_headers(), json=body, timeout=30)
-    resp.raise_for_status()
-    return resp.json()
+    last_err = None
+    for attempt in range(retries):
+        try:
+            resp = requests.put(API_BASE, headers=_gh_headers(), json=body, timeout=30)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.exceptions.RequestException as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(backoff * (attempt + 1))
+    raise last_err
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -88,7 +116,14 @@ if not GITHUB_TOKEN or GITHUB_REPO == "your-org/q14-dashboard":
 try:
     data, data_sha = load_data_cached()
 except Exception as e:
-    st.error(f"讀取 GitHub 上的資料時發生錯誤,請確認 GITHUB_TOKEN / GITHUB_REPO 設定是否正確。錯誤訊息:{e}")
+    st.error(
+        "讀取 GitHub 上的資料時發生錯誤(已自動重試過仍失敗)。多半是短時間內請求太"
+        f"頻繁造成的暫時性問題,點下方按鈕再試一次通常就會恢復;如果重試多次仍持續"
+        f"出現,才需要檢查 GITHUB_TOKEN / GITHUB_REPO 設定。錯誤訊息:{e}"
+    )
+    if st.button("重新嘗試"):
+        load_data_cached.clear()
+        st.rerun()
     st.stop()
 
 if data is None:
@@ -120,7 +155,7 @@ with st.sidebar:
             "**補上更早的月份**:資料是依年月自動排序的,不是只能往後接,所以之後要回頭"
             "補更早的月份(例如現在才補 1 月),一樣直接上傳即可,趨勢圖會自動排在正確位置。\n\n"
             "**次類代碼對照名稱**:這份對照表是固定放在 repo 裡的參考資料,不需要每月重傳,"
-            "除非對照表本身有異動,才需要更新 repo 裡的 `產品次類.xlsx` 並重新產生對照內容。"
+            "除非對照表本身有異動,才需要更新 repo 裡的 `subcategory_mapping.xlsx` 並重新產生對照內容。"
         )
 
     if "admin_ok" not in st.session_state:
