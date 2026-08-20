@@ -166,6 +166,18 @@ TEMPLATE = r"""<!DOCTYPE html>
 
   .empty-note { font-size: 12.5px; color: var(--text-muted); padding: 18px 4px; text-align: center; }
 
+  /* Auto-generated monthly summary */
+  .summary-lead { font-size: 13px; line-height: 1.8; color: var(--text-primary); margin: 0; }
+  .summary-block { margin-top: 16px; }
+  .rank-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid var(--gridline); }
+  .rank-num {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--series-1-wash); color: var(--series-1);
+    font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .rank-name { flex: 1; color: var(--text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank-rate { font-variant-numeric: tabular-nums; font-weight: 650; }
+  .rank-meta { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+
   footer.note { font-size: 11.5px; color: var(--text-muted); margin-top: 26px; line-height: 1.7; }
 
   /* Category status cards */
@@ -208,6 +220,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="guide-body">
       <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
       <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
+      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目排行,以及依不良率排序的異常工單清單。</p>
       <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目明細、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
     </div>
   </details>
@@ -223,6 +236,16 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
 
   <section class="kpi-row" id="kpiRow"></section>
+
+  <section class="card" id="summaryCard">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="summaryTitle">不良分析摘要</div>
+        <div class="card-caption">依目前分頁與「當月焦點」自動產生</div>
+      </div>
+    </div>
+    <div id="summaryBody"></div>
+  </section>
 
   <section class="card">
     <div class="card-head">
@@ -410,6 +433,94 @@ function renderKPI() {
       ${t.delta}
     </div>
   `).join('');
+}
+
+// ---------- Auto-generated monthly summary ----------
+function renderSummary() {
+  const typeKey = currentTypeKey();
+  const scopeLabel = state.activeTab === 'overview' ? '全部類型' : state.activeTab;
+  const idx = MONTHS.indexOf(state.focusMonth);
+  const scopedRows = applyType(ordersForMonth(state.focusMonth), typeKey);
+  const cur = aggregate(scopedRows);
+
+  document.getElementById('summaryTitle').textContent = `${MLABEL[state.focusMonth]}「${scopeLabel}」不良分析摘要`;
+  const body = document.getElementById('summaryBody');
+
+  if (cur.count === 0) {
+    body.innerHTML = `<div class="empty-note">${MLABEL[state.focusMonth]}「${escapeHtml(scopeLabel)}」沒有工單資料,無法產生摘要。</div>`;
+    return;
+  }
+
+  // 1) 整體不良率與趨勢
+  let leadHtml;
+  if (idx > 0) {
+    const prev = aggregate(applyType(ordersForMonth(MONTHS[idx - 1]), typeKey));
+    if (prev.count > 0) {
+      const diff = cur.rate - prev.rate;
+      const absDiff = Math.abs(diff).toFixed(2);
+      const trendWord = Math.abs(diff) < 0.01 ? '持平' : (diff > 0 ? `上升 ${absDiff} 個百分點` : `下降 ${absDiff} 個百分點`);
+      const trendColor = Math.abs(diff) < 0.01 ? 'var(--text-muted)' : (diff > 0 ? 'var(--critical)' : 'var(--success-text)');
+      leadHtml = `${MLABEL[state.focusMonth]}「${escapeHtml(scopeLabel)}」不良率為 <b>${fmtRate(cur.rate)}</b>,較${MLABEL[MONTHS[idx-1]]}(${fmtRate(prev.rate)})<b style="color:${trendColor}">${trendWord}</b>。本月共完工 ${fmtInt(cur.completed)} 件,其中不良 ${fmtInt(cur.bad)} 件,涉及 ${fmtInt(cur.count)} 張工單。`;
+    } else {
+      leadHtml = `${MLABEL[state.focusMonth]}「${escapeHtml(scopeLabel)}」不良率為 <b>${fmtRate(cur.rate)}</b>(${MLABEL[MONTHS[idx-1]]}此範圍無資料,無法比較)。本月共完工 ${fmtInt(cur.completed)} 件,其中不良 ${fmtInt(cur.bad)} 件,涉及 ${fmtInt(cur.count)} 張工單。`;
+    }
+  } else {
+    leadHtml = `${MLABEL[state.focusMonth]}「${escapeHtml(scopeLabel)}」不良率為 <b>${fmtRate(cur.rate)}</b>。目前為資料起始月份,尚無前月數據可比較。本月共完工 ${fmtInt(cur.completed)} 件,其中不良 ${fmtInt(cur.bad)} 件,涉及 ${fmtInt(cur.count)} 張工單。`;
+  }
+
+  // 2) 表現最差大類排行(含低樣本數標記)
+  const RANK_N = 3;
+  const catRows = categoryAgg(state.focusMonth, typeKey).slice(0, RANK_N);
+  const rankHtml = catRows.length ? catRows.map((r, i) => {
+    const lowSample = r.count < 10;
+    return `<div class="rank-row">
+      <span class="rank-num">${i + 1}</span>
+      <span class="rank-name">${escapeHtml(r.category)}</span>
+      <span class="rank-rate" style="color:${statusForRate(r.rate).color}">${fmtRate(r.rate)}</span>
+      <span class="rank-meta">n=${fmtInt(r.count)}${lowSample ? '(樣本偏少,僅供參考)' : ''}</span>
+    </div>`;
+  }).join('') : '<div class="empty-note">當月無大類資料</div>';
+
+  // 3) 不良項目排行(跨大類彙總,非單一大類明細)
+  const DEFECT_N = 5;
+  const defects = defectAgg(scopedRows);
+  const topDefects = defects.slice(0, DEFECT_N);
+  const maxCount = Math.max(...topDefects.map(d => d.count), 1);
+  const defectHtml = topDefects.length ? topDefects.map(d => {
+    const wpct = Math.max(2, (d.count / maxCount) * 100);
+    return `<div class="bar-row">
+      <div class="name">${escapeHtml(d.defect)}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
+      <div class="val">${fmtInt(d.count)}</div>
+    </div>`;
+  }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
+
+  // 4) 異常工單(跨大類,依不良率排序)
+  const ANOM_N = 5;
+  const anomalies = scopedRows.filter(r => r.bad > 0).slice().sort((a, b) => b.rate - a.rate).slice(0, ANOM_N);
+  const anomalyHtml = anomalies.length ? anomalies.map(r => {
+    const s = statusForRate(r.rate);
+    return `<div class="anomaly-row">
+      <span class="status-dot" style="background:${s.color}"></span>
+      <span class="anomaly-pd">${escapeHtml(r.category)} · ${escapeHtml(r.pd)} · ${escapeHtml(r.product)}</span>
+      <span class="anomaly-rate">${fmtRate(r.rate)}</span>
+    </div>`;
+  }).join('') : '<div class="empty-note">本月此範圍沒有異常工單</div>';
+
+  body.innerHTML = `
+    <p class="summary-lead">${leadHtml}</p>
+    <div class="summary-block">
+      <div class="card-detail-title">表現最差大類 Top ${catRows.length}</div>
+      ${rankHtml}
+    </div>
+    <div class="summary-block">
+      <div class="card-detail-title">不良項目排行 Top ${topDefects.length}(全「${escapeHtml(scopeLabel)}」彙總)</div>
+      ${defectHtml}
+    </div>
+    <div class="summary-block">
+      <div class="card-detail-title">異常工單 前 ${anomalies.length} 筆(全「${escapeHtml(scopeLabel)}」,依不良率排序)</div>
+      ${anomalyHtml}
+    </div>`;
 }
 
 // ---------- Hero trend (single line, gaps where a type has no data that month) ----------
@@ -677,6 +788,7 @@ function renderAll() {
   renderMonthSeg();
   renderScopeNote();
   renderKPI();
+  renderSummary();
   renderHeroTrend();
   renderStatusLegend();
   renderCardGrid();
