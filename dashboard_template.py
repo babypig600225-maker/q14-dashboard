@@ -177,6 +177,11 @@ TEMPLATE = r"""<!DOCTYPE html>
   .rank-name { flex: 1; color: var(--text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rank-rate { font-variant-numeric: tabular-nums; font-weight: 650; }
   .rank-meta { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .defect-row-clickable { cursor: pointer; border-radius: 6px; padding-left: 4px; padding-right: 4px; margin: 0 -4px; }
+  .defect-row-clickable:hover { background: var(--series-1-wash); }
+  .defect-row-clickable .val { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+  .defect-row-clickable .val .chev { font-size: 9px; color: var(--text-muted); }
+  .defect-detail { padding: 2px 4px 10px; }
 
   footer.note { font-size: 11.5px; color: var(--text-muted); margin-top: 26px; line-height: 1.7; }
 
@@ -220,7 +225,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="guide-body">
       <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
       <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
-      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目排行,以及依不良率排序的異常工單清單。</p>
+      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目排行,以及依不良率排序的異常工單清單。點擊「不良項目排行」中的任一項目,可展開該不良原因前 3 名的工單明細。</p>
       <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目明細、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
     </div>
   </details>
@@ -296,6 +301,8 @@ const state = {
   focusMonth: MONTHS[MONTHS.length - 1],
   expandedCat: {},   // tab -> category name currently expanded (or undefined)
   subShown: {},       // "tab|category" -> bool
+  expandedDefect: {}, // tab -> defect name currently expanded in summary (or undefined)
+  expandedCardDefect: {}, // "tab|category" -> defect name currently expanded in card detail (or undefined)
 };
 
 function fmtInt(n) { return Math.round(n).toLocaleString('zh-Hant'); }
@@ -349,6 +356,13 @@ function defectAgg(rows) {
   return Object.entries(totals).map(([defect, count]) => ({ defect, count })).sort((a, b) => b.count - a.count);
 }
 function currentTypeKey() { return state.activeTab === 'overview' ? 'all' : state.activeTab; }
+function topOrdersForDefect(rows, defectName, n) {
+  return rows
+    .filter(r => (r.defects[defectName] || 0) > 0)
+    .slice()
+    .sort((a, b) => (b.defects[defectName] || 0) - (a.defects[defectName] || 0))
+    .slice(0, n);
+}
 
 // ---------- Tabs & month selector ----------
 function renderTabNav() {
@@ -436,6 +450,24 @@ function renderKPI() {
 }
 
 // ---------- Auto-generated monthly summary ----------
+function buildDefectOrdersHtml(rows, defectName, showCategory) {
+  const ORDER_N = 3;
+  const top = topOrdersForDefect(rows, defectName, ORDER_N);
+  const rowsHtml = top.length ? top.map(r => {
+    const s = statusForRate(r.rate);
+    const label = showCategory ? `${escapeHtml(r.category)} · ${escapeHtml(r.pd)} · ${escapeHtml(r.product)}` : `${escapeHtml(r.pd)} · ${escapeHtml(r.product)}`;
+    return `<div class="anomaly-row">
+      <span class="status-dot" style="background:${s.color}"></span>
+      <span class="anomaly-pd">${label}</span>
+      <span class="anomaly-rate">${fmtInt(r.defects[defectName])} 件・整單不良率 ${fmtRate(r.rate)}</span>
+    </div>`;
+  }).join('') : '<div class="empty-note">找不到相關工單</div>';
+  return `<div class="defect-detail">
+    <div class="card-detail-title" style="font-size:12px;margin-bottom:4px;">「${escapeHtml(defectName)}」前 ${top.length} 名工單</div>
+    ${rowsHtml}
+  </div>`;
+}
+
 function renderSummary() {
   const typeKey = currentTypeKey();
   const scopeLabel = state.activeTab === 'overview' ? '全部類型' : state.activeTab;
@@ -481,17 +513,21 @@ function renderSummary() {
     </div>`;
   }).join('') : '<div class="empty-note">當月無大類資料</div>';
 
-  // 3) 不良項目排行(跨大類彙總,非單一大類明細)
+  // 3) 不良項目排行(跨大類彙總,非單一大類明細;可點擊展開該項目前幾名工單)
   const DEFECT_N = 5;
   const defects = defectAgg(scopedRows);
   const topDefects = defects.slice(0, DEFECT_N);
   const maxCount = Math.max(...topDefects.map(d => d.count), 1);
   const defectHtml = topDefects.length ? topDefects.map(d => {
     const wpct = Math.max(2, (d.count / maxCount) * 100);
-    return `<div class="bar-row">
-      <div class="name">${escapeHtml(d.defect)}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
-      <div class="val">${fmtInt(d.count)}</div>
+    const isOpen = state.expandedDefect[state.activeTab] === d.defect;
+    return `<div class="defect-item">
+      <div class="bar-row defect-row-clickable" data-defect="${escapeHtml(d.defect)}">
+        <div class="name">${escapeHtml(d.defect)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
+        <div class="val">${fmtInt(d.count)} <span class="chev">${isOpen ? '▴' : '▾'}</span></div>
+      </div>
+      ${isOpen ? buildDefectOrdersHtml(scopedRows, d.defect, true) : ''}
     </div>`;
   }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
 
@@ -521,6 +557,15 @@ function renderSummary() {
       <div class="card-detail-title">異常工單 前 ${anomalies.length} 筆(全「${escapeHtml(scopeLabel)}」,依不良率排序)</div>
       ${anomalyHtml}
     </div>`;
+
+  body.querySelectorAll('.defect-row-clickable').forEach(el => {
+    el.addEventListener('click', () => {
+      const name = el.dataset.defect;
+      const cur = state.expandedDefect[state.activeTab];
+      state.expandedDefect[state.activeTab] = (cur === name) ? null : name;
+      renderSummary();
+    });
+  });
 }
 
 // ---------- Hero trend (single line, gaps where a type has no data that month) ----------
@@ -671,6 +716,15 @@ function renderCardGrid() {
       renderCardGrid();
     });
   });
+  grid.querySelectorAll('.defect-row-clickable').forEach(el => {
+    el.addEventListener('click', () => {
+      const catKey = el.dataset.catkey;
+      const name = el.dataset.defect;
+      const cur = state.expandedCardDefect[catKey];
+      state.expandedCardDefect[catKey] = (cur === name) ? null : name;
+      renderCardGrid();
+    });
+  });
   grid.querySelectorAll('.sub-toggle').forEach(btn => {
     btn.addEventListener('click', () => {
       const k = btn.dataset.subkey;
@@ -715,6 +769,7 @@ function cardHtml(row, typeKey) {
 
 function buildCardDetail(row, typeKey) {
   const rows = applyCategory(applyType(ordersForMonth(state.focusMonth), typeKey), row.category);
+  const subKey = state.activeTab + '|' + row.category;
   const defects = defectAgg(rows);
   const TOP = 8;
   const top = defects.slice(0, TOP);
@@ -724,10 +779,21 @@ function buildCardDetail(row, typeKey) {
   const maxCount = Math.max(...display.map(d => d.count), 1);
   const defectHtml = display.length ? display.map(d => {
     const wpct = Math.max(2, (d.count / maxCount) * 100);
-    return `<div class="bar-row">
-      <div class="name">${escapeHtml(d.defect)}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:${d.isOther ? 'var(--text-muted)' : 'var(--series-1)'};"></div></div>
-      <div class="val">${fmtInt(d.count)}</div>
+    if (d.isOther) {
+      return `<div class="bar-row">
+        <div class="name">${escapeHtml(d.defect)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--text-muted);"></div></div>
+        <div class="val">${fmtInt(d.count)}</div>
+      </div>`;
+    }
+    const isOpen = state.expandedCardDefect[subKey] === d.defect;
+    return `<div class="defect-item">
+      <div class="bar-row defect-row-clickable" data-catkey="${escapeHtml(subKey)}" data-defect="${escapeHtml(d.defect)}">
+        <div class="name">${escapeHtml(d.defect)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
+        <div class="val">${fmtInt(d.count)} <span class="chev">${isOpen ? '▴' : '▾'}</span></div>
+      </div>
+      ${isOpen ? buildDefectOrdersHtml(rows, d.defect, false) : ''}
     </div>`;
   }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
 
@@ -742,7 +808,6 @@ function buildCardDetail(row, typeKey) {
     </div>`;
   }).join('') : '<div class="empty-note">本月此大類沒有異常工單</div>';
 
-  const subKey = state.activeTab + '|' + row.category;
   const subShown = !!state.subShown[subKey];
   const subAgg = {};
   rows.forEach(r => {
