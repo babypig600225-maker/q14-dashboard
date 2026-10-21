@@ -238,7 +238,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="guide-body">
       <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
       <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
-      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目柏拉圖(長條=佔比、折線=累計百分比),以及依不良率排序的異常工單清單。點擊柏拉圖中的長條,可展開該不良原因前 3 名的工單明細。</p>
+      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目柏拉圖(長條=佔比、折線=累計百分比;列出累計達 80% 的不良項目,其餘歸類為「其他」),以及依不良率排序的異常工單清單。點擊柏拉圖中的長條,可展開該不良原因前 3 名的工單明細。</p>
       <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目柏拉圖、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
     </div>
   </details>
@@ -622,11 +622,18 @@ function renderSummary() {
     </div>`;
   }).join('') : '<div class="empty-note">當月無大類資料</div>';
 
-  // 3) 不良項目柏拉圖(跨大類彙總;長條=佔比,折線=累計百分比;可點擊展開該項目前幾名工單)
-  const DEFECT_N = 5;
+  // 3) 不良項目柏拉圖(跨大類彙總;長條=佔比,折線=累計百分比;列出累計達80%的不良項目,其餘歸類為「其他」;可點擊展開該項目前幾名工單)
+  const PARETO_THRESHOLD = 80;
   const defects = defectAgg(scopedRows);
-  const topDefects = defects.slice(0, DEFECT_N);
-  const restDefects = defects.slice(DEFECT_N);
+  const defectTotal = defects.reduce((a, d) => a + d.count, 0) || 1;
+  let cumCount = 0;
+  let cutIdx = defects.length;
+  for (let i = 0; i < defects.length; i++) {
+    cumCount += defects[i].count;
+    if (cumCount / defectTotal * 100 >= PARETO_THRESHOLD) { cutIdx = i + 1; break; }
+  }
+  const topDefects = defects.slice(0, cutIdx);
+  const restDefects = defects.slice(cutIdx);
   const restSum = restDefects.reduce((a, d) => a + d.count, 0);
   const paretoItems = topDefects.map(d => ({ label: d.defect, count: d.count, isOther: false }));
   if (restSum > 0) paretoItems.push({ label: `其他 ${restDefects.length} 項`, count: restSum, isOther: true });
