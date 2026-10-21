@@ -147,6 +147,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .legend-row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
   .legend-item { display: flex; align-items: center; gap: 6px; }
   .legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .legend-line { width: 14px; height: 2px; background: var(--text-secondary); display: inline-block; border-radius: 1px; }
 
   table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   table.data-table th {
@@ -182,6 +183,18 @@ TEMPLATE = r"""<!DOCTYPE html>
   .defect-row-clickable .val { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
   .defect-row-clickable .val .chev { font-size: 9px; color: var(--text-muted); }
   .defect-detail { padding: 2px 4px 10px; }
+
+  /* Pareto chart (defect items) */
+  .pareto-wrap { margin-top: 2px; }
+  .pareto-svg { width: 100%; height: auto; overflow: visible; }
+  .pareto-grid { stroke: var(--gridline); stroke-width: 1; }
+  .pareto-axis-label { font-size: 10.5px; fill: var(--text-muted); }
+  .pareto-cat-label { font-size: 11px; fill: var(--text-secondary); }
+  .pareto-bar-clickable { cursor: pointer; }
+  .pareto-bar-clickable:hover .pareto-bar-fill { opacity: 0.85; }
+  .pareto-bar-hit { fill: transparent; }
+  .pareto-direct-label { font-size: 11px; fill: var(--text-primary); font-weight: 600; }
+  .pareto-eighty-label { font-size: 10px; fill: var(--text-muted); }
 
   footer.note { font-size: 11.5px; color: var(--text-muted); margin-top: 26px; line-height: 1.7; }
 
@@ -225,8 +238,8 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="guide-body">
       <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
       <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
-      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目排行,以及依不良率排序的異常工單清單。點擊「不良項目排行」中的任一項目,可展開該不良原因前 3 名的工單明細。</p>
-      <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目明細、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
+      <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目柏拉圖(長條=佔比、折線=累計百分比),以及依不良率排序的異常工單清單。點擊柏拉圖中的長條,可展開該不良原因前 3 名的工單明細。</p>
+      <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目柏拉圖、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
     </div>
   </details>
 
@@ -307,6 +320,7 @@ const state = {
 
 function fmtInt(n) { return Math.round(n).toLocaleString('zh-Hant'); }
 function fmtRate(n) { return (Math.round(n * 100) / 100).toFixed(2) + '%'; }
+function fmtPct1(n) { return (Math.round(n * 10) / 10).toFixed(1) + '%'; }
 
 function statusForRate(rate) {
   if (rate <= 1) return { level: 'good', color: 'var(--good)', label: '正常' };
@@ -317,6 +331,10 @@ function statusForRate(rate) {
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function truncateLabel(s, maxChars) {
+  const str = String(s);
+  return str.length > maxChars ? str.slice(0, maxChars) + '…' : str;
 }
 
 // ---------- derived data ----------
@@ -362,6 +380,97 @@ function topOrdersForDefect(rows, defectName, n) {
     .slice()
     .sort((a, b) => (b.defects[defectName] || 0) - (a.defects[defectName] || 0))
     .slice(0, n);
+}
+
+// ---------- Pareto chart (bars = share of total, line = cumulative %, single 0-100% axis) ----------
+function roundedTopRectPath(x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, h, w / 2));
+  const top = y, bottom = y + h, left = x, right = x + w;
+  if (rr <= 0.5) {
+    return `M ${left} ${bottom} L ${left} ${top} L ${right} ${top} L ${right} ${bottom} Z`;
+  }
+  return `M ${left} ${bottom} L ${left} ${top + rr} Q ${left} ${top} ${left + rr} ${top} L ${right - rr} ${top} Q ${right} ${top} ${right} ${top + rr} L ${right} ${bottom} Z`;
+}
+
+function buildParetoChart(items, opts) {
+  if (!items.length) return '<div class="empty-note">當月無不良紀錄</div>';
+  const total = items.reduce((a, d) => a + d.count, 0) || 1;
+  let cum = 0;
+  const data = items.map(d => {
+    cum += d.count;
+    return { ...d, pct: d.count / total * 100, cumPct: cum / total * 100 };
+  });
+
+  const n = data.length;
+  const bandW = 92, barW = 24;
+  const padL = 40, padR = 14, padT = 26, padB = 44;
+  const plotH = 164;
+  const W = padL + padR + n * bandW;
+  const H = padT + plotH + padB;
+  const xC = i => padL + i * bandW + bandW / 2;
+  const yFor = pct => padT + plotH - (plotH * Math.min(100, pct) / 100);
+  const plotBottom = padT + plotH;
+
+  let grid = '';
+  for (let p = 0; p <= 100; p += 20) {
+    const yy = yFor(p);
+    grid += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" class="pareto-grid" pointer-events="none"></line>`;
+    grid += `<text x="${padL - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="pareto-axis-label" pointer-events="none">${p}%</text>`;
+  }
+
+  const bars = data.map((d, i) => {
+    const barH = Math.max(1, plotH * d.pct / 100);
+    const bx = xC(i) - barW / 2;
+    const by = plotBottom - barH;
+    const path = roundedTopRectPath(bx, by, barW, barH, 4);
+    const clickable = !d.isOther;
+    const title = `${escapeHtml(d.label)}:${fmtInt(d.count)} 件・佔比 ${fmtPct1(d.pct)}・累計 ${fmtPct1(d.cumPct)}`;
+    const catLabel = truncateLabel(d.label, 6);
+    const isFirst = i === 0;
+    const directLabel = isFirst
+      ? `<text x="${xC(i).toFixed(1)}" y="${(by - 8).toFixed(1)}" text-anchor="middle" class="pareto-direct-label" pointer-events="none">${fmtPct1(d.pct)}</text>`
+      : '';
+    return `
+      <g class="${clickable ? 'pareto-bar-clickable' : ''}" ${clickable ? `data-defect="${escapeHtml(d.label)}" tabindex="0" role="button" aria-label="${title}"` : ''}>
+        <title>${title}</title>
+        ${clickable ? `<rect class="pareto-bar-hit" x="${(xC(i) - bandW / 2).toFixed(1)}" y="${padT}" width="${bandW}" height="${plotH}"></rect>` : ''}
+        <path class="pareto-bar-fill" d="${path}" fill="var(--series-1)"></path>
+        ${directLabel}
+        <text x="${xC(i).toFixed(1)}" y="${(plotBottom + 16).toFixed(1)}" text-anchor="middle" class="pareto-cat-label"><title>${escapeHtml(d.label)}</title>${escapeHtml(catLabel)}</text>
+      </g>`;
+  }).join('');
+
+  // cumulative line
+  let linePath = '';
+  data.forEach((d, i) => {
+    linePath += `${i === 0 ? 'M' : 'L'} ${xC(i).toFixed(1)} ${yFor(d.cumPct).toFixed(1)} `;
+  });
+  const lineDots = data.map((d, i) => `<circle cx="${xC(i).toFixed(1)}" cy="${yFor(d.cumPct).toFixed(1)}" r="4" fill="var(--text-secondary)" stroke="var(--surface-1)" stroke-width="2" pointer-events="none"></circle>`).join('');
+
+  // selective label: first point where cumulative crosses 80%
+  let eightyLabel = '';
+  const crossIdx = data.findIndex(d => d.cumPct >= 80);
+  if (crossIdx >= 0) {
+    const cx = xC(crossIdx), cy = yFor(data[crossIdx].cumPct);
+    eightyLabel = `<text x="${cx.toFixed(1)}" y="${(cy - 10).toFixed(1)}" text-anchor="middle" class="pareto-eighty-label" pointer-events="none">累計 ${fmtPct1(data[crossIdx].cumPct)}</text>`;
+  }
+
+  const legend = `<div class="legend-row">
+    <span class="legend-item"><span class="legend-dot" style="background:var(--series-1)"></span>不良占比(長條)</span>
+    <span class="legend-item"><span class="legend-line"></span>累計百分比(折線)</span>
+  </div>`;
+
+  return `
+    <div class="pareto-wrap" data-paretogroup="${escapeHtml(opts.group)}">
+      ${legend}
+      <svg class="pareto-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="不良項目柏拉圖">
+        ${grid}
+        ${bars}
+        <path d="${linePath}" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"></path>
+        ${lineDots}
+        ${eightyLabel}
+      </svg>
+    </div>`;
 }
 
 // ---------- Tabs & month selector ----------
@@ -513,23 +622,17 @@ function renderSummary() {
     </div>`;
   }).join('') : '<div class="empty-note">當月無大類資料</div>';
 
-  // 3) 不良項目排行(跨大類彙總,非單一大類明細;可點擊展開該項目前幾名工單)
+  // 3) 不良項目柏拉圖(跨大類彙總;長條=佔比,折線=累計百分比;可點擊展開該項目前幾名工單)
   const DEFECT_N = 5;
   const defects = defectAgg(scopedRows);
   const topDefects = defects.slice(0, DEFECT_N);
-  const maxCount = Math.max(...topDefects.map(d => d.count), 1);
-  const defectHtml = topDefects.length ? topDefects.map(d => {
-    const wpct = Math.max(2, (d.count / maxCount) * 100);
-    const isOpen = state.expandedDefect[state.activeTab] === d.defect;
-    return `<div class="defect-item">
-      <div class="bar-row defect-row-clickable" data-defect="${escapeHtml(d.defect)}">
-        <div class="name">${escapeHtml(d.defect)}</div>
-        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
-        <div class="val">${fmtInt(d.count)} <span class="chev">${isOpen ? '▴' : '▾'}</span></div>
-      </div>
-      ${isOpen ? buildDefectOrdersHtml(scopedRows, d.defect, true) : ''}
-    </div>`;
-  }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
+  const restDefects = defects.slice(DEFECT_N);
+  const restSum = restDefects.reduce((a, d) => a + d.count, 0);
+  const paretoItems = topDefects.map(d => ({ label: d.defect, count: d.count, isOther: false }));
+  if (restSum > 0) paretoItems.push({ label: `其他 ${restDefects.length} 項`, count: restSum, isOther: true });
+  const defectChartHtml = buildParetoChart(paretoItems, { group: 'summary' });
+  const openDefect = state.expandedDefect[state.activeTab];
+  const openDetailHtml = openDefect ? buildDefectOrdersHtml(scopedRows, openDefect, true) : '';
 
   // 4) 異常工單(跨大類,依不良率排序)
   const ANOM_N = 5;
@@ -550,21 +653,24 @@ function renderSummary() {
       ${rankHtml}
     </div>
     <div class="summary-block">
-      <div class="card-detail-title">不良項目排行 Top ${topDefects.length}(全「${escapeHtml(scopeLabel)}」彙總)</div>
-      ${defectHtml}
+      <div class="card-detail-title">不良項目柏拉圖(全「${escapeHtml(scopeLabel)}」彙總)</div>
+      ${defectChartHtml}
+      ${openDetailHtml}
     </div>
     <div class="summary-block">
       <div class="card-detail-title">異常工單 前 ${anomalies.length} 筆(全「${escapeHtml(scopeLabel)}」,依不良率排序)</div>
       ${anomalyHtml}
     </div>`;
 
-  body.querySelectorAll('.defect-row-clickable').forEach(el => {
-    el.addEventListener('click', () => {
+  body.querySelectorAll('.pareto-bar-clickable').forEach(el => {
+    const activate = () => {
       const name = el.dataset.defect;
-      const cur = state.expandedDefect[state.activeTab];
-      state.expandedDefect[state.activeTab] = (cur === name) ? null : name;
+      const cur2 = state.expandedDefect[state.activeTab];
+      state.expandedDefect[state.activeTab] = (cur2 === name) ? null : name;
       renderSummary();
-    });
+    };
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
   });
 }
 
@@ -716,14 +822,16 @@ function renderCardGrid() {
       renderCardGrid();
     });
   });
-  grid.querySelectorAll('.defect-row-clickable').forEach(el => {
-    el.addEventListener('click', () => {
+  grid.querySelectorAll('.pareto-bar-clickable').forEach(el => {
+    const activate = () => {
       const catKey = el.dataset.catkey;
       const name = el.dataset.defect;
       const cur = state.expandedCardDefect[catKey];
       state.expandedCardDefect[catKey] = (cur === name) ? null : name;
       renderCardGrid();
-    });
+    };
+    el.addEventListener('click', activate);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
   });
   grid.querySelectorAll('.sub-toggle').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -775,27 +883,11 @@ function buildCardDetail(row, typeKey) {
   const top = defects.slice(0, TOP);
   const rest = defects.slice(TOP);
   const restSum = rest.reduce((a, d) => a + d.count, 0);
-  const display = restSum > 0 ? [...top, { defect: `其他 ${rest.length} 項`, count: restSum, isOther: true }] : top;
-  const maxCount = Math.max(...display.map(d => d.count), 1);
-  const defectHtml = display.length ? display.map(d => {
-    const wpct = Math.max(2, (d.count / maxCount) * 100);
-    if (d.isOther) {
-      return `<div class="bar-row">
-        <div class="name">${escapeHtml(d.defect)}</div>
-        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--text-muted);"></div></div>
-        <div class="val">${fmtInt(d.count)}</div>
-      </div>`;
-    }
-    const isOpen = state.expandedCardDefect[subKey] === d.defect;
-    return `<div class="defect-item">
-      <div class="bar-row defect-row-clickable" data-catkey="${escapeHtml(subKey)}" data-defect="${escapeHtml(d.defect)}">
-        <div class="name">${escapeHtml(d.defect)}</div>
-        <div class="bar-track"><div class="bar-fill" style="width:${wpct}%; background:var(--series-1);"></div></div>
-        <div class="val">${fmtInt(d.count)} <span class="chev">${isOpen ? '▴' : '▾'}</span></div>
-      </div>
-      ${isOpen ? buildDefectOrdersHtml(rows, d.defect, false) : ''}
-    </div>`;
-  }).join('') : '<div class="empty-note">當月無不良紀錄</div>';
+  const paretoItems = top.map(d => ({ label: d.defect, count: d.count, isOther: false }));
+  if (restSum > 0) paretoItems.push({ label: `其他 ${rest.length} 項`, count: restSum, isOther: true });
+  const defectChartHtml = buildParetoChart(paretoItems, { group: subKey });
+  const openDefect = state.expandedCardDefect[subKey];
+  const openDetailHtml = openDefect ? buildDefectOrdersHtml(rows, openDefect, false) : '';
 
   const ANOM_N = 8;
   const anomalies = rows.filter(r => r.bad > 0).slice().sort((a, b) => b.rate - a.rate).slice(0, ANOM_N);
@@ -838,8 +930,9 @@ function buildCardDetail(row, typeKey) {
 
   return `
     <div class="card-detail">
-      <div class="card-detail-title">不良項目明細</div>
-      ${defectHtml}
+      <div class="card-detail-title">不良項目柏拉圖</div>
+      ${defectChartHtml}
+      ${openDetailHtml}
       <div class="card-detail-title" style="margin-top:14px;">異常工單(前 ${anomalies.length} 筆)</div>
       ${anomalyHtml}
       <button class="link-btn sub-toggle" data-subkey="${escapeHtml(subKey)}" type="button" style="margin-top:14px;">${subShown ? '隱藏次類明細 ▴' : '顯示次類明細(依代碼查名稱) ▾'}</button>
@@ -872,7 +965,7 @@ themeToggle.addEventListener('click', () => {
 });
 
 document.getElementById('footerNote').innerHTML =
-  `資料來源:${escapeHtml(DATA.generated_note)}。分頁依產品類型呈現各自的不良率趨勢與大類健康狀態;點開大類卡片可查看不良項目明細、當月異常工單,以及依代碼對照名稱的次類明細。`;
+  `資料來源:${escapeHtml(DATA.generated_note)}。分頁依產品類型呈現各自的不良率趨勢與大類健康狀態;點開大類卡片可查看不良項目柏拉圖、當月異常工單,以及依代碼對照名稱的次類明細。`;
 
 renderSubtitle();
 renderAll();
