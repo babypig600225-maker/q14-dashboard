@@ -431,7 +431,7 @@ function buildParetoChart(items, opts) {
       ? `<text x="${xC(i).toFixed(1)}" y="${(by - 8).toFixed(1)}" text-anchor="middle" class="pareto-direct-label" pointer-events="none">${fmtPct1(d.pct)}</text>`
       : '';
     return `
-      <g class="${clickable ? 'pareto-bar-clickable' : ''}" ${clickable ? `data-defect="${escapeHtml(d.label)}" tabindex="0" role="button" aria-label="${title}"` : ''}>
+      <g class="${clickable ? 'pareto-bar-clickable' : ''}" ${clickable ? `data-defect="${escapeHtml(d.label)}" data-group="${escapeHtml(opts.group)}" tabindex="0" role="button" aria-label="${title}"` : ''}>
         <title>${title}</title>
         ${clickable ? `<rect class="pareto-bar-hit" x="${(xC(i) - bandW / 2).toFixed(1)}" y="${padT}" width="${bandW}" height="${plotH}"></rect>` : ''}
         <path class="pareto-bar-fill" d="${path}" fill="var(--series-1)"></path>
@@ -831,7 +831,7 @@ function renderCardGrid() {
   });
   grid.querySelectorAll('.pareto-bar-clickable').forEach(el => {
     const activate = () => {
-      const catKey = el.dataset.catkey;
+      const catKey = el.dataset.group;
       const name = el.dataset.defect;
       const cur = state.expandedCardDefect[catKey];
       state.expandedCardDefect[catKey] = (cur === name) ? null : name;
