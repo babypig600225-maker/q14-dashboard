@@ -9,6 +9,7 @@
 寫回,並清除快取讓所有使用者立即看到最新資料。
 """
 import base64
+import datetime
 import json
 import time
 
@@ -194,6 +195,14 @@ with st.sidebar:
             st.markdown("**上傳新月份 Excel**")
 
             existing_months = sorted(data.get("months", []))
+            # 預設帶出「下一個要上傳的月份」:現有資料最後一個月的下個月(12 月之後跳到隔年 1 月);
+            # 還沒有任何資料時,預設為上個月
+            if existing_months:
+                _ly, _lm = (int(x) for x in existing_months[-1].split("-"))
+                next_year, next_month = (_ly + 1, 1) if _lm == 12 else (_ly, _lm + 1)
+            else:
+                _today = datetime.date.today()
+                next_year, next_month = (_today.year - 1, 12) if _today.month == 1 else (_today.year, _today.month - 1)
             if existing_months:
                 st.caption("目前已有月份:" + "、".join(data["month_display"].get(m, m) for m in existing_months))
             else:
@@ -201,9 +210,9 @@ with st.sidebar:
 
             col1, col2 = st.columns(2)
             with col1:
-                year = st.number_input("年(西元)", min_value=2020, max_value=2100, value=2026, step=1)
+                year = st.number_input("年(西元)", min_value=2020, max_value=2100, value=next_year, step=1)
             with col2:
-                month_idx = st.selectbox("月", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES_ZH[m - 1], index=6)
+                month_idx = st.selectbox("月", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES_ZH[m - 1], index=next_month - 1)
             month_key = f"{int(year):04d}-{int(month_idx):02d}"
             month_label = MONTH_NAMES_ZH[int(month_idx) - 1]
 
