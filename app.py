@@ -18,6 +18,7 @@ import streamlit.components.v1 as components
 
 from dashboard_template import render_dashboard_html
 from pipeline_common import df_to_records, load_any, upsert_month
+from ui_common import ABOUT_TEXT, render_chrome
 
 # ---------------------------------------------------------------------------
 # Config
@@ -114,7 +115,10 @@ def load_data_cached():
 # ---------------------------------------------------------------------------
 # Page setup
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="Q14 產品品質儀表板", layout="wide")
+st.set_page_config(page_title="Q14 產品品質儀表板", page_icon=":material/monitoring:",
+                   layout="wide", initial_sidebar_state="collapsed",  # 側邊欄只給管理員用,預設收合
+                   menu_items={"About": ABOUT_TEXT})
+render_chrome("dashboard")
 
 if not GITHUB_TOKEN or GITHUB_REPO == "your-org/q14-dashboard":
     st.warning(
@@ -146,95 +150,97 @@ if data is None:
 # 檢視者畫面:嵌入既有的儀表板 HTML(與獨立版 dashboard.html 完全同一套樣板)
 # ---------------------------------------------------------------------------
 html = render_dashboard_html(data)
-components.html(html, height=4000, scrolling=True)
+if hasattr(st, "iframe"):
+    st.iframe(html, height="content")  # 高度自動貼合內容,不會留一大片空白
+else:
+    components.html(html, height=4000, scrolling=True)
 
 # ---------------------------------------------------------------------------
 # 管理員區塊(側邊欄,密碼保護)
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.header("管理員專區")
-
-    with st.expander("使用說明(管理員)", expanded=False):
-        st.markdown(
-            "**上傳新月份資料**:輸入管理員密碼解鎖後,選擇該份 Excel 對應的年、月,"
-            "再選擇檔案上傳。支援正常的 .xlsx 檔,也支援像早期匯出那種「副檔名是 .xls "
-            "但實際是 HTML 格式」的檔案,不用另外轉檔。\n\n"
-            "**重複上傳同一個月份**:如果選的年月在現有資料裡已經存在(例如要更正資料),"
-            "系統會先提示「即將覆蓋既有資料」,確認後才會真正覆蓋,不會誤觸。\n\n"
-            "**補上更早的月份**:資料是依年月自動排序的,不是只能往後接,所以之後要回頭"
-            "補更早的月份(例如現在才補 1 月),一樣直接上傳即可,趨勢圖會自動排在正確位置。\n\n"
-            "**次類代碼對照名稱**:這份對照表是固定放在 repo 裡的參考資料,不需要每月重傳,"
-            "除非對照表本身有異動,才需要更新 repo 裡的 `subcategory_mapping.xlsx` 並重新產生對照內容。"
-        )
-
     if "admin_ok" not in st.session_state:
         st.session_state.admin_ok = False
 
-    if not st.session_state.admin_ok:
-        pw = st.text_input("管理員密碼", type="password")
-        if st.button("解鎖"):
-            if ADMIN_PASSWORD and pw == ADMIN_PASSWORD:
-                st.session_state.admin_ok = True
-                st.rerun()
-            else:
-                st.error("密碼不正確。")
-    else:
-        st.success("已解鎖管理員功能")
-        if st.button("鎖回一般檢視"):
-            st.session_state.admin_ok = False
-            st.rerun()
-
-        st.divider()
-        st.subheader("上傳新月份 Excel")
-
-        existing_months = sorted(data.get("months", []))
-        if existing_months:
-            st.caption("目前已有月份:" + "、".join(data["month_display"].get(m, m) for m in existing_months))
+    st.markdown("**管理員專區**")
+    with st.expander("管理員登入", icon=":material/lock:", expanded=True):
+        if not st.session_state.admin_ok:
+            pw = st.text_input("管理員密碼", type="password")
+            if st.button("解鎖"):
+                if ADMIN_PASSWORD and pw == ADMIN_PASSWORD:
+                    st.session_state.admin_ok = True
+                    st.rerun()
+                else:
+                    st.error("密碼不正確。")
         else:
-            st.caption("目前尚無任何月份資料。")
-
-        col1, col2 = st.columns(2)
-        with col1:
-            year = st.number_input("年(西元)", min_value=2020, max_value=2100, value=2026, step=1)
-        with col2:
-            month_idx = st.selectbox("月", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES_ZH[m - 1], index=6)
-        month_key = f"{int(year):04d}-{int(month_idx):02d}"
-        month_label = MONTH_NAMES_ZH[int(month_idx) - 1]
-
-        uploaded = st.file_uploader("選擇 Excel 檔(.xlsx 或 .xls)", type=["xlsx", "xls", "xlsm"])
-
-        will_overwrite = month_key in existing_months
-        if will_overwrite:
-            st.warning(f"{month_label}({month_key})已經有資料,上傳後會覆蓋既有資料。")
-
-        confirm_ready = True
-        if will_overwrite:
-            confirm_ready = st.checkbox(f"我確定要覆蓋 {month_label} 的既有資料")
-
-        if uploaded is not None and st.button("送出並更新儀表板", disabled=not confirm_ready):
-            try:
-                with st.spinner("解析檔案並更新資料中..."):
-                    df = load_any(uploaded.name, uploaded.getvalue())
-                    new_records = df_to_records(df, month_key)
-                    if not new_records:
-                        st.error("這份檔案解析後沒有任何有效資料列(PD 欄位皆為空),請確認檔案內容是否正確。")
-                        st.stop()
-
-                    latest_data, latest_sha = gh_get_data()
-                    if latest_data is None:
-                        latest_data = data
-                        latest_sha = data_sha
-
-                    updated = upsert_month(latest_data, month_key, new_records)
-                    updated["month_display"][month_key] = month_label
-
-                    gh_put_data(
-                        updated, latest_sha,
-                        message=f"更新 {month_key} 資料(透過儀表板管理員上傳)",
-                    )
-                    load_data_cached.clear()
-
-                st.success(f"{month_label} 的資料已更新,頁面即將重新整理。")
+            st.success("已解鎖管理員功能")
+            if st.button("鎖回一般檢視"):
+                st.session_state.admin_ok = False
                 st.rerun()
-            except Exception as e:
-                st.error(f"上傳處理失敗:{e}")
+
+            with st.popover("上傳說明", icon=":material/help:"):
+                st.markdown(
+                    "**上傳新月份資料**:輸入管理員密碼解鎖後,選擇該份 Excel 對應的年、月,"
+                    "再選擇檔案上傳。支援正常的 .xlsx 檔,也支援像早期匯出那種「副檔名是 .xls "
+                    "但實際是 HTML 格式」的檔案,不用另外轉檔。\n\n"
+                    "**重複上傳同一個月份**:如果選的年月在現有資料裡已經存在(例如要更正資料),"
+                    "系統會先提示「即將覆蓋既有資料」,確認後才會真正覆蓋,不會誤觸。\n\n"
+                    "**補上更早的月份**:資料是依年月自動排序的,不是只能往後接,所以之後要回頭"
+                    "補更早的月份(例如現在才補 1 月),一樣直接上傳即可,趨勢圖會自動排在正確位置。\n\n"
+                    "**次類代碼對照名稱**:這份對照表是固定放在 repo 裡的參考資料,不需要每月重傳,"
+                    "除非對照表本身有異動,才需要更新 repo 裡的 `subcategory_mapping.xlsx` 並重新產生對照內容。"
+                )
+            st.divider()
+            st.markdown("**上傳新月份 Excel**")
+
+            existing_months = sorted(data.get("months", []))
+            if existing_months:
+                st.caption("目前已有月份:" + "、".join(data["month_display"].get(m, m) for m in existing_months))
+            else:
+                st.caption("目前尚無任何月份資料。")
+
+            col1, col2 = st.columns(2)
+            with col1:
+                year = st.number_input("年(西元)", min_value=2020, max_value=2100, value=2026, step=1)
+            with col2:
+                month_idx = st.selectbox("月", options=list(range(1, 13)), format_func=lambda m: MONTH_NAMES_ZH[m - 1], index=6)
+            month_key = f"{int(year):04d}-{int(month_idx):02d}"
+            month_label = MONTH_NAMES_ZH[int(month_idx) - 1]
+
+            uploaded = st.file_uploader("選擇 Excel 檔(.xlsx 或 .xls)", type=["xlsx", "xls", "xlsm"])
+
+            will_overwrite = month_key in existing_months
+            if will_overwrite:
+                st.warning(f"{month_label}({month_key})已經有資料,上傳後會覆蓋既有資料。")
+
+            confirm_ready = True
+            if will_overwrite:
+                confirm_ready = st.checkbox(f"我確定要覆蓋 {month_label} 的既有資料")
+
+            if uploaded is not None and st.button("送出並更新儀表板", disabled=not confirm_ready):
+                try:
+                    with st.spinner("解析檔案並更新資料中..."):
+                        df = load_any(uploaded.name, uploaded.getvalue())
+                        new_records = df_to_records(df, month_key)
+                        if not new_records:
+                            st.error("這份檔案解析後沒有任何有效資料列(PD 欄位皆為空),請確認檔案內容是否正確。")
+                            st.stop()
+
+                        latest_data, latest_sha = gh_get_data()
+                        if latest_data is None:
+                            latest_data = data
+                            latest_sha = data_sha
+
+                        updated = upsert_month(latest_data, month_key, new_records)
+                        updated["month_display"][month_key] = month_label
+
+                        gh_put_data(
+                            updated, latest_sha,
+                            message=f"更新 {month_key} 資料(透過儀表板管理員上傳)",
+                        )
+                        load_data_cached.clear()
+
+                    st.success(f"{month_label} 的資料已更新,頁面即將重新整理。")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"上傳處理失敗:{e}")

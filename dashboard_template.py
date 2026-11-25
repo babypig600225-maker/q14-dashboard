@@ -121,9 +121,10 @@ TEMPLATE = r"""<!DOCTYPE html>
     padding: 12px 16px; margin-bottom: 18px;
   }
   .filter-group { display: flex; align-items: center; gap: 6px; }
-  .filter-group label { font-size: 12px; color: var(--text-secondary); }
-  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .filter-group label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+  .seg { display: flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .seg button {
+    white-space: nowrap;
     font-family: inherit; font-size: 12.5px; padding: 6px 13px; border: none; cursor: pointer;
     background: var(--surface-1); color: var(--text-secondary); border-right: 1px solid var(--border);
   }
@@ -239,6 +240,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       <p><b>分頁:</b>「總覽」呈現全部類型彙總;其餘分頁依產品類型(半成品/成品/物料/樣品/重工)各自呈現不良率趨勢與大類健康狀態。<b>半成品</b>涵蓋成型、加工段製程,是目前重點關注的分頁;<b>成品</b>則為包裝段製程。</p>
       <p><b>當月焦點:</b>點選上方的月份按鈕,或直接點選趨勢圖上的資料點,可切換要檢視的月份,KPI 與下方健康狀態卡片會同步更新。</p>
       <p><b>不良分析摘要:</b>依目前分頁與「當月焦點」自動產生,內容包含:整體不良率較前月的變化、表現最差大類排行(標示「n=」代表樣本數偏少僅供參考)、跨大類彙總的不良項目柏拉圖(長條=佔比、折線=累計百分比;列出累計達 80% 的不良項目,其餘歸類為「其他」),以及依不良率排序的異常工單清單。點擊柏拉圖中的長條,可展開該不良原因前 3 名的工單明細。</p>
+      <p><b>不良率定義:</b>本儀表板的不良率一律採用公司 Excel 報表的算法 = 不良數 ÷(完工量 + 不良數),工單、大類、次類與整體數字都用同一套算法。</p>
       <p><b>大類健康狀態卡片:</b>顏色代表當月不良率等級(綠色正常、黃色需留意、橘色偏高、紅色嚴重);點擊卡片可展開該大類的不良項目柏拉圖、當月異常工單,以及次類細項(依代碼自動對照名稱顯示)。標示「n=」的卡片代表當月工單數偏少,數字僅供參考。</p>
     </div>
   </details>
@@ -350,7 +352,8 @@ function applyCategory(rows, cat) {
 function aggregate(rows) {
   const completed = rows.reduce((a, r) => a + r.completed, 0);
   const bad = rows.reduce((a, r) => a + r.bad, 0);
-  return { completed, bad, rate: completed ? (bad / completed * 100) : 0, count: rows.length };
+  // 不良率 = 不良數 ÷ (完工量 + 不良數),與公司 Excel 報表的「當月不良率」算法一致
+  return { completed, bad, rate: (completed + bad) ? (bad / (completed + bad) * 100) : 0, count: rows.length };
 }
 function categoryAgg(month, type) {
   const rows = applyType(ordersForMonth(month), type);
@@ -425,7 +428,7 @@ function buildParetoChart(items, opts) {
     const path = roundedTopRectPath(bx, by, barW, barH, 4);
     const clickable = !d.isOther;
     const title = `${escapeHtml(d.label)}:${fmtInt(d.count)} 件・佔比 ${fmtPct1(d.pct)}・累計 ${fmtPct1(d.cumPct)}`;
-    const catLabel = truncateLabel(d.label, 6);
+    const catLabel = d.isOther ? d.label : truncateLabel(d.label, 6);
     const isFirst = i === 0;
     const directLabel = isFirst
       ? `<text x="${xC(i).toFixed(1)}" y="${(by - 8).toFixed(1)}" text-anchor="middle" class="pareto-direct-label" pointer-events="none">${fmtPct1(d.pct)}</text>`
@@ -540,7 +543,7 @@ function renderKPI() {
       const diff = cur.rate - prev.rate;
       const cls = Math.abs(diff) < 0.01 ? 'flat' : (diff > 0 ? 'bad' : 'good');
       const arrow = diff > 0 ? '↑' : (diff < 0 ? '↓' : '→');
-      prevDeltaHtml = `<div class="stat-delta ${cls}">${arrow} 較${MLABEL[MONTHS[idx-1]]}${diff>=0?'+':''}${diff.toFixed(2)}%</div>`;
+      prevDeltaHtml = `<div class="stat-delta ${cls}">${arrow} 較${MLABEL[MONTHS[idx-1]]}${diff>=0?'+':''}${diff.toFixed(2)} 個百分點</div>`;
     }
   }
   const tiles = [
@@ -660,12 +663,12 @@ function renderSummary() {
       ${rankHtml}
     </div>
     <div class="summary-block">
-      <div class="card-detail-title">不良項目柏拉圖(全「${escapeHtml(scopeLabel)}」彙總)</div>
+      <div class="card-detail-title">不良項目柏拉圖(「${escapeHtml(scopeLabel)}」跨大類彙總)</div>
       ${defectChartHtml}
       ${openDetailHtml}
     </div>
     <div class="summary-block">
-      <div class="card-detail-title">異常工單 前 ${anomalies.length} 筆(全「${escapeHtml(scopeLabel)}」,依不良率排序)</div>
+      <div class="card-detail-title">異常工單 前 ${anomalies.length} 筆(「${escapeHtml(scopeLabel)}」,依不良率排序)</div>
       ${anomalyHtml}
     </div>`;
 
@@ -722,7 +725,8 @@ function renderHeroTrend() {
   const plotW = w - padL - padR, plotH = h - padT - padB;
   const rawMax = Math.max(...vals, 0.01) * 1.15;
   const { step: axisStep, max: maxRate } = niceAxis(rawMax, 4);
-  const x = i => padL + (plotW * i / (MONTHS.length - 1));
+  const insetX = 28; // 讓第一個/最後一個資料點的數值標籤不會壓到左側座標軸文字
+  const x = i => padL + insetX + ((plotW - 2 * insetX) * i / Math.max(1, MONTHS.length - 1));
   const y = v => padT + plotH - (plotH * v / maxRate);
 
   let gridlines = '';
@@ -861,7 +865,7 @@ function cardHtml(row, typeKey) {
     const diff = pts[idx] - pts[idx - 1];
     const cls = Math.abs(diff) < 0.01 ? 'flat' : (diff > 0 ? 'bad' : 'good');
     const arrow = diff > 0 ? '↑' : (diff < 0 ? '↓' : '→');
-    deltaHtml = `<span class="stat-delta ${cls}" style="margin-top:0;">${arrow} ${diff>=0?'+':''}${diff.toFixed(2)}%</span>`;
+    deltaHtml = `<span class="stat-delta ${cls}" style="margin-top:0;">${arrow} ${diff>=0?'+':''}${diff.toFixed(2)} 個百分點</span>`;
   }
   const lowSample = row.count < 10;
   const isExpanded = state.expandedCat[state.activeTab] === row.category;
@@ -922,7 +926,7 @@ function buildCardDetail(row, typeKey) {
     completed: v.completed,
     bad: v.bad,
     count: v.count,
-    rate: v.completed ? v.bad / v.completed * 100 : 0,
+    rate: (v.completed + v.bad) ? v.bad / (v.completed + v.bad) * 100 : 0,
   })).sort((a, b) => b.rate - a.rate);
 
   const subTableHtml = subShown ? `
@@ -972,7 +976,7 @@ themeToggle.addEventListener('click', () => {
 });
 
 document.getElementById('footerNote').innerHTML =
-  `資料來源:${escapeHtml(DATA.generated_note)}。分頁依產品類型呈現各自的不良率趨勢與大類健康狀態;點開大類卡片可查看不良項目柏拉圖、當月異常工單,以及依代碼對照名稱的次類明細。`;
+  `資料來源:${escapeHtml(DATA.generated_note)}。分頁依產品類型呈現各自的不良率趨勢與大類健康狀態;點開大類卡片可查看不良項目柏拉圖、當月異常工單,以及依代碼對照名稱的次類明細。不良率 = 不良數 ÷(完工量 + 不良數)。`;
 
 renderSubtitle();
 renderAll();

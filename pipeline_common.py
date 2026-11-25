@@ -156,7 +156,7 @@ def build_dataset(all_records, months, month_display, subcategory_names, generat
         rows = [r for r in all_records if r['month'] == m]
         completed = sum(r['completed'] for r in rows)
         bad = sum(r['bad'] for r in rows)
-        rate = round(bad / completed * 100, 2) if completed else 0
+        rate = round(bad / (completed + bad) * 100, 2) if (completed + bad) else 0  # 與 Excel「當月不良率」同一算法
         monthly_summary.append({
             'month': m,
             'label': month_display.get(m, m),
@@ -175,7 +175,7 @@ def build_dataset(all_records, months, month_display, subcategory_names, generat
 
     category_summary = []
     for (m, cat), v in cat_agg.items():
-        rate = round(v['bad'] / v['completed'] * 100, 2) if v['completed'] else 0
+        rate = round(v['bad'] / (v['completed'] + v['bad']) * 100, 2) if (v['completed'] + v['bad']) else 0
         category_summary.append({
             'month': m,
             'category': cat,
