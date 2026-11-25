@@ -1,0 +1,14 @@
+# Q14 網站外觀設定
+[client]
+# 關掉自動產生的選單(會顯示檔名「app」),改用 ui_common.py 裡的中文頁面名稱
+showSidebarNavigation = false
+# 一般檢視者不顯示開發者用的按鈕
+toolbarMode = "viewer"
+
+[theme]
+# 讓 Streamlit 外框與儀表板同色
+base = "light"
+primaryColor = "#2a78d6"
+backgroundColor = "#f9f9f7"
+secondaryBackgroundColor = "#f1f0ec"
+textColor = "#0b0b0b"
