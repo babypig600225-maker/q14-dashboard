@@ -95,6 +95,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   .seg button { font-family: inherit; font-size: 12.5px; padding: 6px 13px; border: none; cursor: pointer; background: var(--surface-1); color: var(--text-secondary); border-right: 1px solid var(--border); }
   .seg button:last-child { border-right: none; }
   .seg button.active { background: var(--series-1); color: #fff; }
+  .seg button.year-btn { font-weight: 650; background: var(--page-plane); }
+  .seg button.year-btn.year-active { background: var(--series-1-wash); color: var(--series-1); box-shadow: inset 0 -2px 0 var(--series-1); }
   .card-caption { font-size: 12px; color: var(--text-muted); }
   .cat-select { font-family: inherit; font-size: 12.5px; padding: 6px 28px 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); cursor: pointer; max-width: 100%; }
 
@@ -194,6 +196,31 @@ TEMPLATE = r"""<!DOCTYPE html>
   .dbar-name { min-width: 0; }
   .dbar-name .code { font-size: 12px; font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dbar-name .cat { font-size: 10.5px; color: var(--text-muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 管制圖 */
+  .spc-note { font-size: 13px; line-height: 1.8; margin: 0 0 10px; }
+  .spc-flag-high { color: var(--critical); font-weight: 650; }
+  .spc-flag-low { color: var(--success-text); font-weight: 650; }
+  .spc-why { margin-top: 14px; border-top: 1px solid var(--gridline); padding-top: 10px; }
+  .spc-why summary { cursor: pointer; font-size: 12.5px; font-weight: 650; color: var(--text-secondary); list-style: none; }
+  .spc-why summary::-webkit-details-marker { display: none; }
+  .spc-why summary::before { content: '▸ '; }
+  .spc-why[open] summary::before { content: '▾ '; }
+  .spc-why-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 10px; }
+  .spc-why-body p { font-size: 12.5px; color: var(--text-secondary); line-height: 1.75; margin: 0 0 6px; }
+  .spc-mini-title { font-size: 12px; font-weight: 650; margin: 0 0 4px; }
+  /* 不良項目關聯 */
+  .cluster-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .cluster { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--page-plane); font-size: 12.5px; }
+  .cluster b { color: var(--text-primary); }
+  .cluster .muted { font-size: 11.5px; }
+  .pair-row { display: grid; grid-template-columns: minmax(0, 300px) 1fr 150px 14px; gap: 10px; align-items: center; padding: 7px 6px; border-bottom: 1px solid var(--gridline); cursor: pointer; border-radius: 6px; }
+  .pair-row:hover, .pair-row.open { background: var(--series-1-wash); }
+  .pair-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pair-name .plus { color: var(--text-muted); font-weight: 400; margin: 0 4px; }
+  .pair-detail { padding: 8px 8px 14px 14px; border-bottom: 1px solid var(--gridline); }
+  /* 製程階段與重工 */
+  .stage-spark { width: 110px; height: 26px; display: block; }
+  .stage-note { font-size: 13px; line-height: 1.8; margin: 0 0 12px; }
   footer.note { font-size: 11.5px; color: var(--text-muted); margin-top: 26px; line-height: 1.7; }
 
   #tip { position: fixed; pointer-events: none; z-index: 50; background: var(--tip-bg); color: var(--tip-ink); font-size: 12px; line-height: 1.55; padding: 7px 10px; border-radius: 8px; white-space: pre-line; max-width: 260px; opacity: 0; transition: opacity .08s; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
@@ -209,6 +236,9 @@ TEMPLATE = r"""<!DOCTYPE html>
     .prod-row .prod-track { grid-column: 2 / 4; grid-row: 2; }
     .prod-detail { grid-template-columns: 1fr; padding-left: 12px; }
     .drill-grid { grid-template-columns: minmax(0, 1fr); }
+    .spc-why-body { grid-template-columns: minmax(0, 1fr); }
+    .pair-row { grid-template-columns: minmax(0, 1fr) 110px 12px; }
+    .pair-row .prod-track { grid-column: 1 / 3; grid-row: 2; }
   }
 </style>
 </head>
@@ -231,6 +261,10 @@ TEMPLATE = r"""<!DOCTYPE html>
       <p><b>集中型/分散型:</b>某大類的不良若有一大半來自少數 2–3 個料號,屬於「集中型」,針對那幾個料號改善即可;若前 3 個料號占不到 40%、不良分散在很多料號,屬於「分散型」,比較可能是共用製程、材料或設備的問題。</p>
       <p><b>不良集中度:</b>把當月工單依不良數由多到少排列,看「前幾 % 的工單造成了多少 % 的不良」。曲線越陡,代表問題越集中在少數工單。</p>
       <p><b>慢性問題料號:</b>近 6 個月內,至少 3 個月不良率超過 5%(只計算當月產出 200 件以上的月份)。慢性問題通常要從製程或設計面改善,和單張工單的偶發異常處理方式不同。</p>
+      <p><b>不良率管制圖:</b>藍色帶狀區是「正常波動範圍」,點落在範圍內屬於正常起伏;紅色 ▲ 超出上限代表真正的異常、需要追查,綠色 ▼ 低於下限代表表現明顯變好。採用適合大量生產的修正版 p 管制圖(Laney p′),資料累積越多,範圍越準。</p>
+      <p><b>不良項目關聯:</b>統計焦點月份往前 6 個月,找出同一張工單裡經常一起出現的不良;「倍」代表實際一起出現的次數是「彼此無關」時預期的幾倍,越高越可能來自同一個源頭。標示「多為某料號」的配對,代表主要是該料號本身的問題。</p>
+      <p><b>製程階段與重工:</b>比較半成品、成品等各階段的不良,並追蹤每月重工量;重工量達到前 6 個月中位數 2 倍以上時,本月重點會自動提醒。</p>
+      <p><b>跨年度:</b>資料超過一個年度後,月份按鈕前會出現年份按鈕,所有文字也會標示年份(例如 2027年1月)。</p>
       <p><b>不良項目變化:</b>以「每萬件產出的不良件數」比較本月和前 6 個月平均,扣除產量高低的影響。</p>
     </div>
   </details>
@@ -257,6 +291,30 @@ TEMPLATE = r"""<!DOCTYPE html>
       <div class="card-caption">依目前分頁與「當月焦點」自動產生</div>
     </div></div>
     <div id="hlBody"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div>
+      <div class="card-title" id="spcTitle">不良率管制圖</div>
+      <div class="card-caption">修正版 p 管制圖(Laney p′):藍色帶狀區是「正常波動範圍」,超出範圍的月份才是真正需要追查的異常</div>
+    </div></div>
+    <p class="spc-note" id="spcNote"></p>
+    <div class="legend-row" id="spcLegend"></div>
+    <div id="spcChart"></div>
+    <details class="spc-why">
+      <summary>為什麼要用「修正版」管制圖?</summary>
+      <div class="spc-why-body">
+        <div>
+          <p>一般 p 管制圖的範圍會隨著產量變窄。我們每月產出上百萬件,範圍被壓得非常窄,結果<b>幾乎每個月都被判為異常</b>,等於沒有參考價值(右圖)。</p>
+          <p>修正版(Laney p′)會先量出「月與月之間本來就有的自然起伏」,再把這個起伏算進範圍裡。這樣只有真正跳脫平常規律的月份才會被標出來。</p>
+          <p class="muted">算法:中心線 = 期間總不良數 ÷ 期間總產出;管制界限 = 中心線 ± 3 × 一般標準差 × 修正係數(由相鄰月份差異的中位數估計)。</p>
+        </div>
+        <div>
+          <p class="spc-mini-title" id="spcMiniTitle">對照:一般 p 管制圖</p>
+          <div id="spcMini"></div>
+        </div>
+      </div>
+    </details>
   </section>
 
   <section class="card">
@@ -307,6 +365,34 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div id="defectDrill"></div>
   </section>
 
+  <section class="card">
+    <div class="card-head"><div>
+      <div class="card-title">不良項目關聯</div>
+      <div class="card-caption" id="pairCaption">同一張工單裡經常一起出現的不良,往往來自同一個源頭;點一下可看同時出現的工單</div>
+    </div></div>
+    <div id="pairBody"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div>
+      <div class="card-title">製程階段與重工</div>
+      <div class="card-caption" id="stageCaption">比較不良發生在哪個階段;重工是看不見的品質成本</div>
+    </div></div>
+    <div class="two-col">
+      <div>
+        <p class="sub-title" id="stageTitle">各階段不良</p>
+        <div class="table-scroll" id="stageTable"></div>
+      </div>
+      <div>
+        <p class="sub-title">重工量(每月重工產出件數)</p>
+        <p class="stage-note" id="reworkNote"></p>
+        <div id="reworkChart"></div>
+      </div>
+    </div>
+    <p class="sub-title" style="margin-top:16px" id="reworkListTitle">本月重工工單</p>
+    <div class="table-scroll" id="reworkList"></div>
+  </section>
+
   <footer class="note" id="footerNote"></footer>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -315,7 +401,14 @@ TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const DATA = JSON.parse(document.getElementById('analysis-data').textContent);
 const MONTHS = DATA.months || [];
-const MLABEL = m => (DATA.month_display || {})[m] || m;
+const YEARS = Array.from(new Set(MONTHS.map(m => m.slice(0, 4))));
+const MULTI_YEAR = YEARS.length > 1;  // 資料跨年度時,月份一律帶年份,避免出現兩個「1月」
+const MSHORT = m => `${parseInt(m.slice(5), 10)}月`;
+const MLABEL = m => MULTI_YEAR ? `${m.slice(0, 4)}年${parseInt(m.slice(5), 10)}月` : ((DATA.month_display || {})[m] || MSHORT(m));
+// 圖表座標軸用:跨年度時,只在每段的第一個月與每年 1 月加上年份,其餘只寫「月」
+const MAXIS = (m, i) => (MULTI_YEAR && (i === 0 || m.endsWith('-01'))) ? MLABEL(m) : MSHORT(m);
+// 月份很多的圖表:座標軸只寫「月」,年份另外寫在下一行(每段第一個月與每年 1 月)
+const YEAR_ROW = (m, i) => (MULTI_YEAR && (i === 0 || m.endsWith('-01'))) ? `${m.slice(0, 4)}年` : '';
 const TYPE_PRIORITY = ['半成品', '成品', '物料', '樣品', '重工'];
 const CHRONIC = { window: 6, minMonths: 3, rate: 5, minQty: 200 };
 const BASELINE_MONTHS = 6;
@@ -326,7 +419,7 @@ const TABS = ['overview',
   ...TYPE_PRIORITY.filter(t => typesPresent.has(t)),
   ...Array.from(typesPresent).filter(t => !TYPE_PRIORITY.includes(t)).sort()];
 
-const state = { tab: 'overview', month: MONTHS[MONTHS.length - 1], openProduct: null, cat: 'all', drillDefect: null };
+const state = { tab: 'overview', month: MONTHS[MONTHS.length - 1], openProduct: null, cat: 'all', drillDefect: null, openPair: null };
 const DISPERSED = { top3Below: 40, minProducts: 6, minShare: 5 };
 
 /* ---------- helpers ---------- */
@@ -517,7 +610,7 @@ function renderDrill() {
   let g = '';
   trend.forEach((t, i) => {
     const x = L + i * bw + bw * 0.22, w = bw * 0.56;
-    const label = `<text class="ax-label" x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(MLABEL(t.m))}</text>`;
+    const label = `<text class="ax-label" x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(MAXIS(t.m, i))}</text>`;
     if (t.v === null) { g += label + `<text class="ax-label" x="${x + w / 2}" y="${H - B - 4}" text-anchor="middle">—</text>`; return; }
     const h = Math.max(2, t.v / maxV * (H - T - B));
     const y = H - B - h;
@@ -559,6 +652,291 @@ function openDrill(name) {
   document.getElementById('defectDrill').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+
+/* ---------- 管制圖(Laney p′) ---------- */
+function spcSeries() {
+  const pts = MONTHS.map(m => {
+    const r = rowsFor(m);
+    const n = r.reduce((s, w) => s + w.completed + w.bad, 0);
+    const b = r.reduce((s, w) => s + w.bad, 0);
+    return { m, n, b, p: n ? b / n : null };
+  });
+  const valid = pts.filter(x => x.n > 0);
+  if (valid.length < 5) return { ok: false, count: valid.length };
+  const pbar = valid.reduce((s, x) => s + x.b, 0) / valid.reduce((s, x) => s + x.n, 0);
+  if (pbar <= 0 || pbar >= 1) return { ok: false, count: valid.length, zero: true };
+  valid.forEach(x => { x.sd = Math.sqrt(pbar * (1 - pbar) / x.n); x.z = (x.p - pbar) / x.sd; });
+  const mr = [];
+  for (let i = 1; i < valid.length; i++) mr.push(Math.abs(valid[i].z - valid[i - 1].z));
+  const sorted = mr.slice().sort((a, b) => a - b);
+  const med = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  const sigmaZ = Math.max(1, med / 0.954);  // 不讓範圍比一般 p 管制圖更窄
+  valid.forEach(x => {
+    x.ucl = pbar + 3 * x.sd * sigmaZ; x.lcl = Math.max(0, pbar - 3 * x.sd * sigmaZ);
+    x.ucl0 = pbar + 3 * x.sd; x.lcl0 = Math.max(0, pbar - 3 * x.sd);
+    x.flag = x.p > x.ucl ? 'high' : (x.p < x.lcl ? 'low' : null);
+    x.flag0 = (x.p > x.ucl0 || x.p < x.lcl0);
+  });
+  return { ok: true, pts, valid, pbar, sigmaZ };
+}
+
+function spcSvg(spc, mode, opts) {
+  const W = opts.W, H = opts.H + (MULTI_YEAR ? 14 : 0), L = 46, R = 16, T = opts.T || 22, B = MULTI_YEAR ? 44 : 30;
+  const iw = W - L - R, ih = H - T - B;
+  const vals = spc.valid.flatMap(x => mode === 'laney' ? [x.p, x.ucl] : [x.p, x.ucl0]);
+  const yMax = Math.max(...vals) * 1.12 * 100;
+  const step = yMax > 8 ? 2 : yMax > 4 ? 1 : yMax > 2 ? 0.5 : 0.25;
+  const top = Math.ceil(yMax / step) * step;
+  const n = spc.pts.length, inset = 22;
+  const X = i => L + inset + (iw - 2 * inset) * i / Math.max(1, n - 1);
+  const Y = v => T + ih - v * 100 / top * ih;
+  const half = (iw - 2 * inset) / Math.max(1, n - 1) / 2;
+  let g = '';
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    g += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${Y(v / 100)}" y2="${Y(v / 100)}"/>`;
+    g += `<text class="ax-label" x="${L - 6}" y="${Y(v / 100) + 3.5}" text-anchor="end">${v.toFixed(step < 1 ? 2 : 0).replace(/\.?0+$/, '') || 0}%</text>`;
+  }
+  // 正常波動範圍(每月界限不同,畫成階梯帶)
+  const up = [], lo = [];
+  spc.pts.forEach((x, i) => {
+    if (!x.n) return;
+    const u = mode === 'laney' ? x.ucl : x.ucl0, l = mode === 'laney' ? x.lcl : x.lcl0;
+    const x0 = Math.max(L, X(i) - half), x1 = Math.min(W - R, X(i) + half);
+    up.push([x0, Y(u)], [x1, Y(u)]);
+    lo.push([x0, Y(l)], [x1, Y(l)]);
+  });
+  const band = up.map(p => p.join(',')).join(' ') + ' ' + lo.reverse().map(p => p.join(',')).join(' ');
+  g += `<polygon points="${band}" fill="var(--series-1-wash)" stroke="var(--series-1)" stroke-opacity="0.35" stroke-width="1"/>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${Y(spc.pbar)}" y2="${Y(spc.pbar)}" stroke="var(--text-muted)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  if (opts.labels) g += `<text class="ax-label" x="${W - R}" y="${Y(spc.pbar) - 6}" text-anchor="end">平均 ${fmtPct(spc.pbar * 100, 2)}</text>`;
+  // 折線
+  let d = '', started = false;
+  spc.pts.forEach((x, i) => { if (!x.n) { started = false; return; } d += `${started ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x.p).toFixed(1)}`; started = true; });
+  g += `<path d="${d}" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-opacity="0.6"/>`;
+  spc.pts.forEach((x, i) => {
+    const yr = YEAR_ROW(x.m, i);
+    const ml = `<text class="ax-label" x="${X(i)}" y="${H - (MULTI_YEAR ? 22 : 8)}" text-anchor="middle" ${x.m === state.month ? 'style="fill:var(--text-primary);font-weight:700"' : ''}>${esc(MSHORT(x.m))}</text>`
+      + (yr ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${yr}</text>` : '');
+    if (!x.n) { g += ml; return; }
+    const flag = mode === 'laney' ? x.flag : (x.flag0 ? 'out' : null);
+    const color = flag === 'high' || flag === 'out' ? 'var(--critical)' : flag === 'low' ? 'var(--good)' : 'var(--series-1)';
+    const u = mode === 'laney' ? x.ucl : x.ucl0, l = mode === 'laney' ? x.lcl : x.lcl0;
+    const status = flag === 'high' ? '超出上限:需要追查原因' : flag === 'low' ? '低於下限:表現明顯變好' : flag === 'out' ? '超出範圍' : '在正常波動範圍內';
+    const r = x.m === state.month ? 6.5 : 5;
+    g += `<g data-tip="${esc(MLABEL(x.m))}:不良率 ${fmtPct(x.p * 100, 2)}\n正常範圍 ${fmtPct(l * 100, 2)} – ${fmtPct(u * 100, 2)}\n${status}">`;
+    g += `<rect class="hit" x="${X(i) - half}" y="${T}" width="${half * 2}" height="${ih}"/>`;
+    if (x.m === state.month && opts.labels) g += `<circle cx="${X(i)}" cy="${Y(x.p)}" r="10" fill="none" stroke="${color}" stroke-opacity="0.35" stroke-width="2"/>`;
+    g += `<circle cx="${X(i)}" cy="${Y(x.p)}" r="${r}" fill="${color}" stroke="var(--surface-1)" stroke-width="2"/>`;
+    if (opts.labels && (spc.pts.length <= 15 || flag || x.m === state.month || i === 0 || i === spc.pts.length - 1)) {
+      g += `<text x="${X(i)}" y="${Y(x.p) - 11}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">${fmtPct(x.p * 100, 2)}</text>`;
+      if (flag === 'high') g += `<text x="${X(i)}" y="${Y(x.p) - 25}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--critical)">▲ 超出上限</text>`;
+      if (flag === 'low') g += `<text x="${X(i) - 13}" y="${Y(x.p) + 4}" text-anchor="end" font-size="11" font-weight="700" fill="var(--success-text)">▼ 低於下限</text>`;
+    }
+    g += `</g>` + ml;
+  });
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${mode === 'laney' ? '修正版' : '一般'} p 管制圖">${g}</svg>`;
+}
+
+function renderSPC() {
+  const title = document.getElementById('spcTitle');
+  const note = document.getElementById('spcNote');
+  const chart = document.getElementById('spcChart');
+  const mini = document.getElementById('spcMini');
+  title.textContent = `「${scopeLabel()}」不良率管制圖`;
+  document.getElementById('spcLegend').innerHTML = `
+    <span class="legend-item"><span class="legend-sw" style="background:var(--series-1-wash);border:1px solid var(--series-1)"></span>正常波動範圍</span>
+    <span class="legend-item"><span class="legend-line" style="width:16px;border-top:2px dashed var(--text-muted);height:0;display:inline-block"></span>期間平均</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--critical)"></span>▲ 超出上限(需追查)</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--good)"></span>▼ 低於下限(明顯變好)</span>`;
+  const spc = spcSeries();
+  if (!spc.ok) {
+    note.textContent = spc.zero ? '這個範圍期間內沒有不良紀錄,不需要管制圖。' : `這個範圍只有 ${spc.count} 個月有生產資料,至少要 5 個月才能判斷正常波動範圍。`;
+    chart.innerHTML = ''; mini.innerHTML = ''; return;
+  }
+  const highs = spc.valid.filter(x => x.flag === 'high').map(x => MLABEL(x.m));
+  const lows = spc.valid.filter(x => x.flag === 'low').map(x => MLABEL(x.m));
+  const cur = spc.valid.find(x => x.m === state.month);
+  const parts = [];
+  parts.push(`${spc.valid.length} 個月的平均不良率為 <b>${fmtPct(spc.pbar * 100, 2)}</b>。`);
+  if (!highs.length && !lows.length) parts.push('所有月份都在正常波動範圍內,目前<b>沒有需要特別追查的月份</b>;數字的上下起伏屬於正常現象。');
+  if (highs.length) parts.push(`<span class="spc-flag-high">▲ ${highs.join('、')}</span> 超出上限,屬於真正的異常,建議回頭追查當月原因。`);
+  if (lows.length) parts.push(`<span class="spc-flag-low">▼ ${lows.join('、')}</span> 低於下限,代表表現明顯變好,值得找出做對了什麼並維持下去。`);
+  if (cur) parts.push(`焦點月份(${esc(MLABEL(state.month))})${cur.flag === 'high' ? '<span class="spc-flag-high">超出上限</span>' : cur.flag === 'low' ? '<span class="spc-flag-low">低於下限</span>' : '在正常範圍內'}。`);
+  note.innerHTML = parts.join('');
+  chart.innerHTML = spcSvg(spc, 'laney', { W: 1100, H: 280, labels: true, T: 34 });
+  const out0 = spc.valid.filter(x => x.flag0).length;
+  document.getElementById('spcMiniTitle').textContent = `對照:一般 p 管制圖(${spc.valid.length} 個月中 ${out0} 個月被判為異常)`;
+  mini.innerHTML = spcSvg(spc, 'basic', { W: 520, H: 200, labels: false, T: 10 });
+}
+
+
+/* ---------- 不良項目關聯 ---------- */
+const PAIR_WINDOW = 6;
+function pairAnalysis() {
+  const win = windowMonths(state.month, PAIR_WINDOW);
+  const set = new Set(win);
+  const rows = WO.filter(w => set.has(w.month) && inScope(w));
+  const N = rows.length;
+  const single = new Map(), pair = new Map();
+  for (const w of rows) {
+    const ds = Object.keys(w.defects || {}).filter(k => w.defects[k] > 0).sort();
+    for (const d of ds) single.set(d, (single.get(d) || 0) + 1);
+    for (let i = 0; i < ds.length; i++) for (let j = i + 1; j < ds.length; j++) {
+      const k = ds[i] + '||' + ds[j]; pair.set(k, (pair.get(k) || 0) + 1);
+    }
+  }
+  const minCo = N >= 1000 ? 15 : N >= 300 ? 8 : 5;
+  const pairs = [];
+  for (const [k, c] of pair) {
+    if (c < minCo) continue;
+    const [a, b] = k.split('||');
+    const lift = c * N / (single.get(a) * single.get(b));
+    if (lift >= 2) pairs.push({ a, b, c, lift });
+  }
+  pairs.sort((x, y) => y.lift - x.lift);
+  // 列表:關聯強度 ≥3 的配對,依「一起出現的工單數」排序(越常見越值得處理)
+  const listPairs = pairs.filter(p => p.lift >= 3).sort((x, y) => y.c - x.c);
+  // 可能同源的群組:3~4 項不良「兩兩之間」關聯強度都 ≥4,才算一群(避免一路串連成一大串)
+  const strongMap = new Map();
+  pairs.filter(p => p.lift >= 4).forEach(p => strongMap.set(p.a + '||' + p.b, p.lift));
+  const linkLift = (x, y) => strongMap.get(x < y ? x + '||' + y : y + '||' + x) || 0;
+  const used = new Set(), clusters = [];
+  const seeds = pairs.filter(p => p.lift >= 4).slice().sort((x, y) => y.c - x.c);
+  for (const sp of seeds) {
+    if (used.has(sp.a) || used.has(sp.b)) continue;
+    const g = [sp.a, sp.b];
+    while (g.length < 4) {
+      let best = null, bestScore = 0;
+      for (const d of single.keys()) {
+        if (g.includes(d) || used.has(d)) continue;
+        const ls = g.map(x => linkLift(d, x));
+        const mn = Math.min(...ls);
+        if (mn > bestScore) { bestScore = mn; best = d; }
+      }
+      if (!best) break;
+      g.push(best);
+    }
+    if (g.length >= 3) {
+      g.forEach(d => used.add(d));
+      const orders = rows.filter(w => g.filter(d => (w.defects || {})[d] > 0).length >= 2).length;
+      clusters.push({ items: g.sort((x, y) => (single.get(y) || 0) - (single.get(x) || 0)), orders });
+    }
+    if (clusters.length >= 3) break;
+  }
+  return { win, rows, N, pairs, listPairs, clusters, minCo };
+}
+
+function renderPairs() {
+  const el = document.getElementById('pairBody');
+  const r = pairAnalysis();
+  document.getElementById('pairCaption').textContent =
+    `統計 ${MLABEL(r.win[0])}–${MLABEL(r.win[r.win.length - 1])}(共 ${fmtInt(r.N)} 張工單);同一張工單裡經常一起出現的不良,往往來自同一個源頭。點一下可看同時出現的工單`;
+  if (!r.listPairs.length) { el.innerHTML = '<div class="empty-note">這個範圍沒有明顯會一起出現的不良項目</div>'; return; }
+  const clusterHtml = r.clusters.length ? `<p class="sub-title">可能同源的不良群組</p><div class="cluster-row">${
+    r.clusters.slice(0, 4).map(c => `<div class="cluster"><b>${c.items.map(esc).join(' · ')}</b><div class="muted">${fmtInt(c.orders)} 張工單同時出現其中 2 項以上</div></div>`).join('')}</div>` : '';
+  const top = r.listPairs.slice(0, 8);
+  const maxC = Math.max(...top.map(p => p.c));
+  const rowsHtml = top.map(p => {
+    const key = p.a + '||' + p.b;
+    const open = state.openPair === key;
+    const bothAll = r.rows.filter(w => (w.defects || {})[p.a] > 0 && (w.defects || {})[p.b] > 0);
+    const pc = {}; bothAll.forEach(w => { pc[w.product] = (pc[w.product] || 0) + 1; });
+    const topProd = Object.entries(pc).sort((x, y) => y[1] - x[1])[0];
+    const prodTag = topProd && topProd[1] / bothAll.length >= 0.6 ? `<span class="chip" title="這組不良大多來自同一個料號,比較像該料號本身的問題">多為 ${esc(topProd[0])}</span>` : '';
+    let detail = '';
+    if (open) {
+      const both = r.rows.filter(w => (w.defects || {})[p.a] > 0 && (w.defects || {})[p.b] > 0)
+        .sort((x, y) => (y.defects[p.a] + y.defects[p.b]) - (x.defects[p.a] + x.defects[p.b]));
+      detail = `<div class="pair-detail"><table class="data-table"><thead><tr><th>工單</th><th>月份</th><th>料號</th><th>大類</th><th class="num">${esc(p.a)}</th><th class="num">${esc(p.b)}</th><th class="num">工單不良率</th></tr></thead><tbody>${
+        both.slice(0, 10).map(w => `<tr><td class="mono">${esc(w.pd)}</td><td class="muted">${esc(MLABEL(w.month))}</td><td>${esc(w.product)}</td><td class="muted">${esc(w.category)}</td><td class="num">${fmtInt(w.defects[p.a])}</td><td class="num">${fmtInt(w.defects[p.b])}</td><td class="num">${fmtPct(rateOf(w.bad, w.completed))}</td></tr>`).join('')
+      }</tbody></table>${both.length > 10 ? `<div class="card-caption" style="margin-top:6px">共 ${both.length} 張,依兩項件數合計列出前 10 張</div>` : ''}</div>`;
+    }
+    return `<div class="pair-row ${open ? 'open' : ''}" data-pair="${esc(key)}" tabindex="0" role="button" aria-expanded="${open}">
+        <span class="pair-name">${esc(p.a)}<span class="plus">+</span>${esc(p.b)}${prodTag}</span>
+        <span class="prod-track" data-tip="${esc(p.a)} + ${esc(p.b)}\n一起出現在 ${fmtInt(p.c)} 張工單\n是「彼此無關」時預期次數的 ${p.lift.toFixed(1)} 倍"><span class="prod-fill" style="width:${(p.c / maxC * 100).toFixed(1)}%"></span></span>
+        <span class="prod-val">${fmtInt(p.c)} 張 <span class="s">· ${p.lift.toFixed(1)} 倍</span></span>
+        <span class="chev">${open ? '▾' : '▸'}</span>
+      </div>${detail}`;
+  }).join('');
+  el.innerHTML = clusterHtml + `<p class="sub-title">最常一起出現的配對 <span class="muted" style="font-weight:400">(長條 = 一起出現的工單數;「倍」= 實際一起出現次數是彼此無關時預期的幾倍,越高代表越可能同源)</span></p>` + rowsHtml;
+}
+
+/* ---------- 製程階段與重工 ---------- */
+const inCat = w => state.cat === 'all' || w.category === state.cat;
+function renderStages() {
+  const ml = MLABEL(state.month);
+  const catTxt = state.cat === 'all' ? '全部大類' : state.cat;
+  document.getElementById('stageCaption').textContent =
+    `比較不良發生在哪個階段;重工是看不見的品質成本。本區塊固定比較所有類型(${catTxt})${state.tab === 'overview' ? '' : ',不受上方分頁影響'}`;
+  document.getElementById('stageTitle').textContent = `${ml} 各階段不良`;
+  const monthRows = WO.filter(w => w.month === state.month && inCat(w));
+  const totalBad = monthRows.reduce((s, w) => s + w.bad, 0);
+  const types = TABS.filter(t => t !== 'overview');
+  const win = windowMonths(state.month, 6);
+  const stageRows = types.map(t => {
+    const r = monthRows.filter(w => w.type === t);
+    const bad = r.reduce((s, w) => s + w.bad, 0), out = r.reduce((s, w) => s + w.completed + w.bad, 0);
+    const trend = win.map(m => {
+      const rr = WO.filter(w => w.month === m && w.type === t && inCat(w));
+      const b = rr.reduce((s, w) => s + w.bad, 0), o = rr.reduce((s, w) => s + w.completed + w.bad, 0);
+      return o ? b / o * 100 : null;
+    });
+    return { t, n: r.length, bad, out, trend };
+  }).filter(x => x.out > 0 || x.trend.some(v => v !== null));
+  const spark = vals => {
+    const v = vals.filter(x => x !== null); if (!v.length) return '';
+    const max = Math.max(...v, 0.01), W = 110, H = 26;
+    let d = '', on = false;
+    vals.forEach((x, i) => { if (x === null) { on = false; return; } const px = 4 + i * (W - 8) / Math.max(1, vals.length - 1), py = H - 3 - x / max * (H - 8); d += `${on ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`; on = true; });
+    const li = vals.length - 1, lv = vals[li];
+    const dot = lv !== null ? `<circle cx="${W - 4}" cy="${(H - 3 - lv / max * (H - 8)).toFixed(1)}" r="2.8" fill="var(--series-1)"/>` : '';
+    return `<svg class="stage-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--series-1)" stroke-width="1.6"/>${dot}</svg>`;
+  };
+  document.getElementById('stageTable').innerHTML = stageRows.length ? `<table class="data-table"><thead><tr><th>類型</th><th class="num">產出</th><th class="num">不良件數</th><th class="num">占全部不良</th><th class="num">不良率</th><th>近 6 個月不良率</th></tr></thead><tbody>${
+    stageRows.map(x => `<tr><td style="font-weight:600">${esc(x.t)}</td><td class="num">${fmtInt(x.out)}</td><td class="num">${fmtInt(x.bad)}</td><td class="num">${totalBad ? fmtPct(x.bad / totalBad * 100) : '—'}</td><td class="num">${x.out ? fmtPct(rateOf(x.bad, x.out - x.bad), 2) : '—'}</td><td data-tip="${esc(x.t)} 近 6 個月不良率\n${win.map((m, i) => `${MLABEL(m)}:${x.trend[i] === null ? '無生產' : fmtPct(x.trend[i], 2)}`).join('\n')}">${spark(x.trend)}</td></tr>`).join('')
+  }</tbody></table>` : '<div class="empty-note">本月沒有資料</div>';
+
+  // 重工量
+  const rw = MONTHS.map(m => {
+    const r = WO.filter(w => w.month === m && w.type === '重工' && inCat(w));
+    return { m, n: r.length, out: r.reduce((s, w) => s + w.completed + w.bad, 0), bad: r.reduce((s, w) => s + w.bad, 0), rows: r };
+  });
+  const i = MONTHS.indexOf(state.month);
+  const cur = rw[i];
+  const prev = rw.slice(Math.max(0, i - 6), i).map(x => x.out).sort((a, b) => a - b);
+  const med = prev.length ? (prev.length % 2 ? prev[(prev.length - 1) / 2] : (prev[prev.length / 2 - 1] + prev[prev.length / 2]) / 2) : 0;
+  let note;
+  if (!rw.some(x => x.out > 0)) note = '這個範圍沒有重工紀錄。';
+  else if (!cur.out) note = `${esc(ml)}沒有重工。`;
+  else {
+    note = `${esc(ml)}重工 <b>${fmtInt(cur.out)}</b> 件(${cur.n} 張工單)`;
+    if (med > 0 && cur.out >= med * 2) note += `,是前 ${prev.length} 個月中位數(${fmtInt(med)} 件)的 <b style="color:var(--critical)">${(cur.out / med).toFixed(1)} 倍</b>,明顯偏高。`;
+    else if (med > 0) note += `,前 ${prev.length} 個月中位數為 ${fmtInt(med)} 件。`;
+    else note += '。';
+  }
+  document.getElementById('reworkNote').innerHTML = note;
+  const W = 520, H = MULTI_YEAR ? 184 : 170, L = 8, R = 8, T = 20, B = MULTI_YEAR ? 38 : 24;
+  const iw = W - L - R, bw = iw / rw.length, maxO = Math.max(...rw.map(x => x.out), 1);
+  let g = `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--baseline)"/>`;
+  rw.forEach((x, k) => {
+    const bx = L + k * bw + bw * 0.18, w = bw * 0.64;
+    const h = x.out ? Math.max(2, x.out / maxO * (H - T - B)) : 0, y = H - B - h;
+    const fill = x.m === state.month ? 'var(--series-1)' : 'var(--baseline)';
+    g += `<g data-tip="${esc(MLABEL(x.m))}:重工 ${fmtInt(x.out)} 件\n${x.n} 張工單 · 不良 ${fmtInt(x.bad)} 件"><rect class="hit" x="${L + k * bw}" y="0" width="${bw}" height="${H}"/>`;
+    if (h) g += `<path d="M${bx},${H - B}V${y + 3}Q${bx},${y} ${bx + 3},${y}H${bx + w - 3}Q${bx + w},${y} ${bx + w},${y + 3}V${H - B}Z" fill="${fill}"/>`;
+    if (x.out && (x.m === state.month || x.out === maxO)) g += `<text class="ax-label" x="${bx + w / 2}" y="${y - 5}" text-anchor="middle" style="fill:var(--text-secondary);font-weight:600">${fmtInt(x.out)}</text>`;
+    const yr = YEAR_ROW(x.m, k);
+    g += `</g><text class="ax-label" x="${bx + w / 2}" y="${H - (MULTI_YEAR ? 21 : 7)}" text-anchor="middle" ${x.m === state.month ? 'style="fill:var(--text-primary);font-weight:700"' : ''}>${esc(MSHORT(x.m))}</text>`
+      + (yr ? `<text x="${bx + w / 2}" y="${H - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${yr}</text>` : '');
+  });
+  document.getElementById('reworkChart').innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="每月重工產出件數">${g}</svg>`;
+  document.getElementById('reworkListTitle').textContent = `${ml} 重工工單(${cur ? cur.n : 0} 張)`;
+  const list = cur ? cur.rows.slice().sort((a, b) => (b.completed + b.bad) - (a.completed + a.bad)) : [];
+  document.getElementById('reworkList').innerHTML = list.length ? `<table class="data-table"><thead><tr><th>工單</th><th>料號</th><th>大類</th><th class="num">重工產出</th><th class="num">不良數</th><th class="num">不良率</th></tr></thead><tbody>${
+    list.slice(0, 10).map(w => `<tr><td class="mono">${esc(w.pd)}</td><td>${esc(w.product)}</td><td class="muted">${esc(w.category)}</td><td class="num">${fmtInt(w.completed + w.bad)}</td><td class="num">${fmtInt(w.bad)}</td><td class="num">${fmtPct(rateOf(w.bad, w.completed))}</td></tr>`).join('')
+  }</tbody></table>${list.length > 10 ? `<div class="card-caption" style="margin-top:6px">依重工產出列出前 10 張</div>` : ''}` : '<div class="empty-note">本月沒有重工工單</div>';
+}
+
 /* ---------- tooltip ---------- */
 const tip = document.getElementById('tip');
 document.addEventListener('mouseover', e => {
@@ -589,8 +967,15 @@ function renderTabs() {
 }
 
 function renderMonthSeg() {
-  document.getElementById('monthSeg').innerHTML = MONTHS.map(m =>
-    `<button class="${m === state.month ? 'active' : ''}" data-month="${esc(m)}">${esc(MLABEL(m))}</button>`).join('');
+  let html = '', months = MONTHS;
+  if (MULTI_YEAR) {
+    const fy = state.month.slice(0, 4);
+    months = MONTHS.filter(m => m.startsWith(fy));
+    html = YEARS.map(y => `<button class="year-btn ${y === fy ? 'year-active' : ''}" data-year="${y}">${y}年</button>`).join('');
+  }
+  html += months.map(m =>
+    `<button class="${m === state.month ? 'active' : ''}" data-month="${esc(m)}">${esc(MULTI_YEAR ? MSHORT(m) : MLABEL(m))}</button>`).join('');
+  document.getElementById('monthSeg').innerHTML = html;
   document.getElementById('scopeNote').textContent = `目前顯示 — ${scopeLabel()}`;
 }
 
@@ -613,11 +998,14 @@ function renderAll() {
   const change = defectChange(state.month);
   renderKPIs(rows, conc, chronic, change);
   renderHighlights(rows, conc, rank, chronic, chronicSet, change);
+  renderSPC();
   renderConcentration(conc);
   renderProductRank(rank, conc.total, chronicSet);
   renderChronic(chronic);
   renderChange(change);
   renderDrill();
+  renderPairs();
+  renderStages();
   const first = MONTHS[0], last = MONTHS[MONTHS.length - 1];
   document.getElementById('subtitleNote').textContent =
     `資料範圍:${MLABEL(first)}–${MLABEL(last)} · 與 Q14 產品品質儀表板同一份資料 · 問題在哪裡、是不是老問題、哪些在變嚴重`;
@@ -682,6 +1070,16 @@ function renderHighlights(rows, conc, rank, chronic, chronicSet, change) {
   const down = change.items.slice().sort((a, b) => a.delta - b.delta)[0];
   if (down && down.delta < -0.5) {
     items.push(['下降', `改善最多的是「<button class="link-btn" data-drill="${esc(down.name)}">${esc(down.name)}</button>」:每萬件 ${down.base.toFixed(1)} → <b>${down.now.toFixed(1)}</b> 件。`]);
+  }
+  {  // 重工量異常偏高時提醒(不受上方分頁影響,依大類篩選)
+    const mi = MONTHS.indexOf(state.month);
+    const rwOut = m => WO.filter(w => w.month === m && w.type === '重工' && (state.cat === 'all' || w.category === state.cat)).reduce((s2, w) => s2 + w.completed + w.bad, 0);
+    const curRw = rwOut(state.month);
+    const prevRw = MONTHS.slice(Math.max(0, mi - 6), mi).map(rwOut).sort((x, y) => x - y);
+    const medRw = prevRw.length ? (prevRw.length % 2 ? prevRw[(prevRw.length - 1) / 2] : (prevRw[prevRw.length / 2 - 1] + prevRw[prevRw.length / 2]) / 2) : 0;
+    if (curRw && medRw > 0 && curRw >= medRw * 2) {
+      items.push(['重工', `本月重工 <b>${fmtInt(curRw)}</b> 件,是前 ${prevRw.length} 個月中位數的 <b style="color:var(--critical)">${(curRw / medRw).toFixed(1)} 倍</b>,詳見下方「製程階段與重工」。`]);
+    }
   }
   if (chronic.list.length) {
     items.push(['慢性', `近 ${chronic.win.length} 個月有 <b>${chronic.list.length}</b> 個料號至少 ${CHRONIC.minMonths} 個月不良率超過 ${CHRONIC.rate}%,累計不良最多的是 <b>${esc(chronic.list[0].product)}</b>。這類問題通常要從製程或設計面改善。`]);
@@ -761,7 +1159,7 @@ function renderProductRank(rank, total, chronicSet) {
       const orders = p.orders.slice().sort((a, b) => b.bad - a.bad).slice(0, 5)
         .map(w => `<div><span class="mono">${esc(w.pd)}</span><span class="mono">${fmtInt(w.bad)} 件 · ${fmtPct(rateOf(w.bad, w.completed))}</span></div>`).join('');
       detail = `<div class="prod-detail">
-        <div><h4>近 6 個月不良率(%)</h4><div class="strip">${cells}</div><div class="strip-labels">${win.map(m => `<span>${esc(MLABEL(m))}</span>`).join('')}</div></div>
+        <div><h4>近 6 個月不良率(%)${MULTI_YEAR ? `<span class="muted" style="font-weight:400"> · ${esc(MLABEL(win[0]))}–${esc(MLABEL(win[win.length - 1]))}</span>` : ''}</h4><div class="strip">${cells}</div><div class="strip-labels">${win.map(m => `<span>${esc(MSHORT(m))}</span>`).join('')}</div></div>
         <div><h4>本月主要不良項目</h4>${defs}</div>
         <div><h4>本月工單(${p.orders.length} 張)</h4><div class="mini-list">${orders}</div></div>
       </div>`;
@@ -787,7 +1185,7 @@ function renderChronic(chronic) {
   if (!chronic.list.length) { el.innerHTML = '<div class="empty-note">目前沒有符合條件的慢性問題料號</div>'; return; }
   const rows = chronic.list.slice(0, 12);
   el.innerHTML = `<table class="data-table heat-table"><thead><tr><th>料號</th><th>大類</th>${
-    chronic.win.map(m => `<th class="mh">${esc(MLABEL(m))}</th>`).join('')}<th class="num">超標月數</th><th class="num">期間不良數</th></tr></thead><tbody>${
+    chronic.win.map((m, i) => `<th class="mh">${esc(MAXIS(m, i))}</th>`).join('')}<th class="num">超標月數</th><th class="num">期間不良數</th></tr></thead><tbody>${
     rows.map(p => `<tr><td style="font-weight:600;white-space:nowrap">${esc(p.product)}</td><td class="muted" style="white-space:nowrap">${esc(p.category)}</td>${
       chronic.win.map(m => {
         const a = p.months[m];
@@ -840,6 +1238,13 @@ document.getElementById('tabNav').addEventListener('click', e => {
   state.tab = b.dataset.tab; state.openProduct = null; renderAll();
 });
 document.getElementById('monthSeg').addEventListener('click', e => {
+  const y = e.target.closest('[data-year]');
+  if (y) {  // 切換年份:優先停在同一個月份,沒有的話停在該年最後一個月
+    const same = `${y.dataset.year}-${state.month.slice(5)}`;
+    const inYear = MONTHS.filter(m => m.startsWith(y.dataset.year));
+    state.month = MONTHS.includes(same) ? same : inYear[inYear.length - 1];
+    state.openProduct = null; renderAll(); return;
+  }
   const b = e.target.closest('[data-month]'); if (!b) return;
   state.month = b.dataset.month; state.openProduct = null; renderAll();
 });
@@ -863,6 +1268,13 @@ drillEl.addEventListener('change', e => {
 drillEl.addEventListener('click', e => {
   if (e.target.closest('[data-drill-close]')) { state.drillDefect = null; renderAll(); }
 });
+const pairEl = document.getElementById('pairBody');
+function togglePair(e) {
+  const r = e.target.closest('.pair-row'); if (!r) return;
+  state.openPair = state.openPair === r.dataset.pair ? null : r.dataset.pair; renderAll();
+}
+pairEl.addEventListener('click', togglePair);
+pairEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePair(e); } });
 const prodEl = document.getElementById('prodRank');
 function toggleProduct(e) {
   const r = e.target.closest('.prod-row'); if (!r) return;

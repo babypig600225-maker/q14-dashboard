@@ -130,6 +130,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   }
   .seg button:last-child { border-right: none; }
   .seg button.active { background: var(--series-1); color: #ffffff; }
+  .seg button.year-btn { font-weight: 650; background: var(--page-plane); }
+  .seg button.year-btn.year-active { background: var(--series-1-wash); color: var(--series-1); box-shadow: inset 0 -2px 0 var(--series-1); }
 
   /* Trend line chart */
   .trend-svg { width: 100%; height: auto; overflow: visible; }
@@ -297,7 +299,11 @@ TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
 const MONTHS = DATA.months;
-const MLABEL = DATA.month_display;
+const YEARS = Array.from(new Set(MONTHS.map(m => m.slice(0, 4))));
+const MULTI_YEAR = YEARS.length > 1;  // 資料跨年度時,月份一律帶年份,避免出現兩個「1月」
+const MSHORT = Object.fromEntries(MONTHS.map(m => [m, `${parseInt(m.slice(5), 10)}月`]));
+const MLABEL = Object.fromEntries(MONTHS.map(m => [m,
+  MULTI_YEAR ? `${m.slice(0, 4)}年${parseInt(m.slice(5), 10)}月` : ((DATA.month_display || {})[m] || MSHORT[m])]));
 const SUBCAT_NAMES = DATA.subcategory_names || {};
 
 const TYPE_PRIORITY = ['半成品', '成品', '物料', '樣品', '重工'];
@@ -494,11 +500,27 @@ function setActiveTab(tab) {
 }
 function renderMonthSeg() {
   const el = document.getElementById('monthSeg');
-  el.innerHTML = MONTHS.map(m =>
-    `<button data-month="${m}" class="${state.focusMonth === m ? 'active' : ''}">${MLABEL[m]}</button>`
+  let html = '', months = MONTHS;
+  if (MULTI_YEAR) {
+    // 跨年度:先選年份,再選該年的月份
+    const fy = state.focusMonth.slice(0, 4);
+    months = MONTHS.filter(m => m.startsWith(fy));
+    html = YEARS.map(y => `<button data-year="${y}" class="year-btn ${y === fy ? 'year-active' : ''}">${y}年</button>`).join('');
+  }
+  html += months.map(m =>
+    `<button data-month="${m}" class="${state.focusMonth === m ? 'active' : ''}">${MULTI_YEAR ? MSHORT[m] : MLABEL[m]}</button>`
   ).join('');
-  el.querySelectorAll('button').forEach(b => {
+  el.innerHTML = html;
+  el.querySelectorAll('button[data-month]').forEach(b => {
     b.addEventListener('click', () => { state.focusMonth = b.dataset.month; renderAll(); });
+  });
+  el.querySelectorAll('button[data-year]').forEach(b => {
+    b.addEventListener('click', () => {
+      const same = `${b.dataset.year}-${state.focusMonth.slice(5)}`;
+      const inYear = MONTHS.filter(m => m.startsWith(b.dataset.year));
+      state.focusMonth = MONTHS.includes(same) ? same : inYear[inYear.length - 1];
+      renderAll();
+    });
   });
 }
 function renderScopeNote() {
@@ -721,7 +743,8 @@ function renderHeroTrend() {
   }
   noticeEl.style.display = 'none';
 
-  const w = 1100, h = 220, padL = 46, padR = 30, padT = 26, padB = 34;
+  const w = 1100, h = MULTI_YEAR ? 236 : 220, padL = 46, padR = 30, padT = 26, padB = MULTI_YEAR ? 50 : 34;
+  const manyMonths = MONTHS.length > 12;  // 月份多時,省略「(焦點)」字樣與部分數值標籤,避免文字擠在一起
   const plotW = w - padL - padR, plotH = h - padT - padB;
   const rawMax = Math.max(...vals, 0.01) * 1.15;
   const { step: axisStep, max: maxRate } = niceAxis(rawMax, 4);
@@ -745,7 +768,10 @@ function renderHeroTrend() {
 
   let dots = pts.map((v, i) => {
     const isFocus = MONTHS[i] === state.focusMonth;
-    const monthLabel = `<text class="trend-month-label" x="${x(i).toFixed(1)}" y="${h - 10}" text-anchor="middle">${MLABEL[MONTHS[i]]}${isFocus ? '（焦點）' : ''}</text>`;
+    const isYearStart = MULTI_YEAR && (i === 0 || MONTHS[i].endsWith('-01'));
+    const monthLabel = `<text class="trend-month-label" x="${x(i).toFixed(1)}" y="${h - (MULTI_YEAR ? 26 : 10)}" text-anchor="middle" ${isFocus && manyMonths ? 'style="fill:var(--text-primary);font-weight:700"' : ''}>${MULTI_YEAR ? MSHORT[MONTHS[i]] : MLABEL[MONTHS[i]]}${isFocus && !manyMonths ? '（焦點）' : ''}</text>`
+      + (isYearStart ? `<text x="${x(i).toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-secondary)">${MONTHS[i].slice(0, 4)}年</text>` : '')
+      + (MULTI_YEAR && i > 0 && MONTHS[i].endsWith('-01') ? `<line x1="${((x(i) + x(i - 1)) / 2).toFixed(1)}" x2="${((x(i) + x(i - 1)) / 2).toFixed(1)}" y1="${padT - 6}" y2="${h - 4}" stroke="var(--baseline)" stroke-dasharray="3 4"></line>` : '');
     if (v === null) {
       return `<g class="trend-dot" data-month="${MONTHS[i]}" tabindex="0" role="button" aria-label="${MLABEL[MONTHS[i]]} 無資料">
         <circle cx="${x(i).toFixed(1)}" cy="${y(0).toFixed(1)}" r="16" fill="transparent"></circle>
@@ -757,7 +783,7 @@ function renderHeroTrend() {
       <g class="trend-dot" data-month="${MONTHS[i]}" tabindex="0" role="button" aria-label="${MLABEL[MONTHS[i]]} 不良率 ${fmtRate(v)}">
         <circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="16" fill="transparent"></circle>
         <circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${r}" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"></circle>
-        <text class="trend-point-label" x="${x(i).toFixed(1)}" y="${y(v).toFixed(1) - 14}" text-anchor="middle">${fmtRate(v)}</text>
+        ${(!manyMonths || isFocus || i === 0 || i === MONTHS.length - 1) ? `<text class="trend-point-label" x="${x(i).toFixed(1)}" y="${y(v).toFixed(1) - 14}" text-anchor="middle">${fmtRate(v)}</text>` : ''}
         ${monthLabel}
       </g>`;
   }).join('');
